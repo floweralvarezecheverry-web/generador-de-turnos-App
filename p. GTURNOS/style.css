@@ -132,6 +132,91 @@ main {
     color: #0f172a;
 }
 
+.reglas-generales-cabecera {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.reglas-generales-cabecera > div:first-child {
+    min-width: 0;
+}
+
+.selector-contrato-reglas {
+    flex: 0 0 min(330px, 100%);
+    display: grid;
+    gap: 7px;
+    padding: 12px;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    background: #eff6ff;
+}
+
+.selector-contrato-reglas details {
+    margin-top: 2px;
+}
+
+.selector-contrato-reglas summary {
+    color: #1d4ed8;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 800;
+}
+
+#reglasContratoPanel {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #bfdbfe;
+}
+
+.selector-contrato-reglas .boton {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+}
+
+.estado-guardado-reglas {
+    min-height: 1.1em;
+    color: #166534;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.regla-contrato-fila {
+    display: grid;
+    gap: 5px;
+    margin-bottom: 9px;
+}
+
+.regla-contrato-fila > div {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.regla-contrato-fila input[type="number"] {
+    width: 90px;
+}
+
+.regla-contrato-fila .check-inline,
+.regla-contrato-check {
+    font-size: 0.78rem;
+}
+
+@media (max-width: 800px) {
+    .reglas-generales-cabecera {
+        flex-direction: column;
+    }
+
+    .selector-contrato-reglas {
+        flex-basis: auto;
+        width: 100%;
+        box-sizing: border-box;
+    }
+}
+
 .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -222,6 +307,32 @@ textarea {
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
+}
+
+.progreso-generacion {
+    max-width: 620px;
+    margin: 14px 0 18px;
+    padding: 12px 14px;
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    background: #eff6ff;
+}
+
+.progreso-generacion-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    color: #1e3a8a;
+    font-size: 0.86rem;
+}
+
+#barraProgresoGeneracion {
+    display: block;
+    width: 100%;
+    height: 12px;
+    accent-color: #2563eb;
 }
 
 .periodo-generacion {
@@ -1640,6 +1751,16 @@ textarea {
     font-size: 0.74rem;
 }
 
+.ayuda-meses-cuadrante {
+    margin: 10px 0 14px;
+    padding: 9px 12px;
+    border-left: 4px solid #2563eb;
+    border-radius: 8px;
+    background: #eff6ff;
+    color: #475569;
+    font-size: 0.82rem;
+}
+
 .grupo-turnos-vacio {
     margin: 0;
     padding: 16px;
@@ -1674,6 +1795,17 @@ textarea {
     transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
+.celda-turno-editable[data-turno="Vacaciones"] {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.celda-turno-editable[data-turno="Descanso"],
+.celda-turno-editable[data-turno="Libre"] {
+    background: #f1f5f9;
+    color: #475569;
+}
+
 .celda-turno-editable:hover {
     background: #eff6ff;
     box-shadow: inset 0 0 0 2px #93c5fd;
@@ -1698,6 +1830,48 @@ textarea {
     border-radius: 10px;
 }
 
+.bloque-mes-cuadrante {
+    margin-bottom: 18px;
+    border: 1px solid #dbe3f0;
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 5px 16px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+}
+
+.mes-cuadrante-0 { --color-mes: #2563eb; }
+.mes-cuadrante-1 { --color-mes: #0f766e; }
+.mes-cuadrante-2 { --color-mes: #c2410c; }
+.mes-cuadrante-3 { --color-mes: #7c3aed; }
+.mes-cuadrante-4 { --color-mes: #be123c; }
+.mes-cuadrante-5 { --color-mes: #4d7c0f; }
+
+.bloque-mes-cuadrante:last-child {
+    margin-bottom: 0;
+}
+
+.titulo-mes-cuadrante {
+    margin: 0;
+    padding: 11px 16px;
+    border-left: 7px solid var(--color-mes);
+    background: #f8fafc;
+    color: #0f172a;
+    font-size: 1rem;
+    letter-spacing: 0.02em;
+}
+
+.mes-cuadrante-0 .titulo-mes-cuadrante { background: #eff6ff; color: #1d4ed8; }
+.mes-cuadrante-1 .titulo-mes-cuadrante { background: #f0fdfa; color: #0f766e; }
+.mes-cuadrante-2 .titulo-mes-cuadrante { background: #fff7ed; color: #c2410c; }
+.mes-cuadrante-3 .titulo-mes-cuadrante { background: #f5f3ff; color: #6d28d9; }
+.mes-cuadrante-4 .titulo-mes-cuadrante { background: #fff1f2; color: #be123c; }
+.mes-cuadrante-5 .titulo-mes-cuadrante { background: #f7fee7; color: #4d7c0f; }
+
+.bloque-mes-cuadrante .tabla-contenedor {
+    border: 0;
+    border-radius: 0;
+}
+
 .ventana-carrusel {
     display: flex;
     overflow-x: auto;
@@ -1711,6 +1885,7 @@ textarea {
     flex: 0 0 100%;
     max-height: 520px;
     overflow: auto;
+    padding: 2px;
     scroll-snap-align: start;
     scroll-snap-stop: always;
 }
@@ -1933,6 +2108,15 @@ footer {
 
     body {
         background: white;
+    }
+
+    .bloque-mes-cuadrante,
+    .titulo-mes-cuadrante,
+    .celda-turno-editable[data-turno="Vacaciones"],
+    .celda-turno-editable[data-turno="Descanso"],
+    .celda-turno-editable[data-turno="Libre"] {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
     main {

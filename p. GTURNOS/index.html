@@ -107,7 +107,28 @@
 
         <div id="principal-reglas" class="principal-panel" role="tabpanel" aria-labelledby="principal-tab-reglas" hidden>
         <section class="panel">
-            <h2>Reglas generales del generador</h2>
+            <div class="reglas-generales-cabecera">
+                <div>
+                    <h2>Reglas generales del generador</h2>
+                    <p>Estas reglas se aplican como configuración base. Puedes crear excepciones por tipo de contrato desde el selector.</p>
+                </div>
+                <div class="selector-contrato-reglas">
+                    <label for="tipoContratoReglas">Configurar reglas para</label>
+                    <select id="tipoContratoReglas">
+                        <option value="Fijo">Fijo</option>
+                        <option value="Fijo discontinuo">Fijo discontinuo</option>
+                        <option value="Temporal">Temporal</option>
+                        <option value="Indefinido">Indefinido</option>
+                        <option value="Prácticas">Prácticas</option>
+                    </select>
+                    <details>
+                        <summary>Editar reglas del contrato</summary>
+                        <div id="reglasContratoPanel"></div>
+                    </details>
+                    <button id="guardarConfiguracionReglas" class="boton boton-primario" type="button">Guardar cambios de reglas</button>
+                    <span id="estadoGuardadoReglas" class="estado-guardado-reglas" aria-live="polite"></span>
+                </div>
+            </div>
             <p>Pertenecen al funcionamiento del cuadrante y se configuran una vez. Se guardan automáticamente.</p>
             <div class="tabla-contenedor">
                 <table class="tabla-reglas-generales">
@@ -330,6 +351,13 @@
                     Modo manual: desactivado
                 </button>
             </div>
+            <div id="progresoGeneracion" class="progreso-generacion" hidden aria-live="polite">
+                <div class="progreso-generacion-cabecera">
+                    <strong id="textoProgresoGeneracion">Preparando el cuadro...</strong>
+                    <span id="porcentajeProgresoGeneracion">0%</span>
+                </div>
+                <progress id="barraProgresoGeneracion" max="100" value="0">0%</progress>
+            </div>
             <div id="panelManual" class="panel-manual" hidden>
                 <p class="ayuda-regla">Modo manual: la generación automática queda oculta y el cuadro se trabaja a mano (pulsa o arrastra las celdas). Guarda versiones, imprime o descarga el cuadro (el informe de horas está en la pestaña «Informe»).</p>
                 <div class="aviso-modo-manual" role="note">
@@ -393,6 +421,7 @@
                     <ul id="avisosInforme" class="avisos-informe"></ul>
                 </div>
             </div>
+            <p class="ayuda-meses-cuadrante" role="note">Cada unidad se muestra en un carrusel y cada mes del periodo aparece en un bloque de color independiente para facilitar la lectura.</p>
             <div id="cuadrosTurnos" class="cuadros-turnos"></div>
         </section>
 
@@ -446,6 +475,7 @@
                             <label for="tipoContrato">Tipo de contrato</label>
                             <select id="tipoContrato">
                                 <option value="Fijo">Fijo</option>
+                                <option value="Fijo discontinuo">Fijo discontinuo</option>
                                 <option value="Temporal">Temporal</option>
                                 <option value="Indefinido">Indefinido</option>
                                 <option value="Prácticas">Prácticas</option>
@@ -523,8 +553,6 @@
             </div>
 
             <div class="modal-actions">
-                <button id="botonDescargar" type="button" class="boton boton-secundario">Descargar</button>
-                <button id="botonImprimir" type="button" class="boton boton-secundario">Imprimir</button>
                 <button id="botonEliminarEmpleado" type="button" class="boton boton-peligro">Quitar empleado</button>
                 <button id="guardarModalEmpleado" type="button" class="boton boton-primario">Guardar cambios</button>
             </div>
