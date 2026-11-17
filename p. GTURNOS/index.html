@@ -16,6 +16,12 @@
         <h1>Organizador de Turnos</h1>
         <p>Gestiona empleados y organiza los turnos de trabajo</p>
         <div id="fechaHoraActual" class="fecha-hora" aria-live="polite"></div>
+        <div class="selector-tema">
+            <label for="colorTema">Color de la aplicación</label>
+            <input id="colorTema" type="color" value="#2563eb" aria-describedby="ayudaColorTema">
+            <span id="ayudaColorTema">Personaliza los botones y detalles</span>
+            <button id="restablecerColorTema" class="boton-tema" type="button">Restablecer</button>
+        </div>
     </header>
 
     <main>
@@ -91,12 +97,13 @@
 
             <div class="panel-profesiones" aria-label="Gestión de turnos por profesión">
                 <h4>Turnos por profesión</h4>
+                <p class="nota-seccion">Selecciona una profesión para ver y gestionar su cuadro independiente. La generación tiene en cuenta a todo el personal activo para respetar la cobertura; cargar la base, limpiar, guardar y continuar se aplican al cuadro visible.</p>
                 <div id="filtroProfesiones" class="botones-profesiones" role="group" aria-label="Filtrar por profesión"></div>
                 <div id="detalleProfesion" class="detalle-profesion" aria-live="polite" hidden>
                     <p id="descripcionProfesion"></p>
                     <div class="acciones-profesion">
                         <button id="botonAplicarPerfilProfesion" class="boton boton-secundario" type="button">Aplicar perfil a la profesión</button>
-                        <button id="botonGenerarProfesion" class="boton boton-primario" type="button">Generar turnos de la profesión</button>
+                        <button id="botonGenerarProfesion" class="boton boton-primario" type="button">Generar cuadro de esta profesión</button>
                     </div>
                 </div>
             </div>

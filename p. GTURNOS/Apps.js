@@ -13,6 +13,7 @@ const STORAGE_CUADROS_GUARDADOS_KEY = "cuadrosGuardadosTurnos";
 const STORAGE_PAREJAS_KEY = "parejasTurnosTurnos";
 const STORAGE_DIAS_ROL_KEY = "diasPorRolTurnos";
 const COLOR_UNIDAD_PREDETERMINADO = "#2563eb";
+const STORAGE_COLOR_TEMA_KEY = "colorTemaTurnos";
 const STORAGE_REGLAS_GENERALES_KEY = "reglasGeneralesTurnos";
 const STORAGE_REGLAS_CONTRATO_KEY = "reglasPorTipoContratoTurnos";
 const REGLAS_GENERALES_BASE = {
@@ -227,7 +228,34 @@ const tabPanels = document.querySelectorAll(".tab-panel");
 const pestañasPrincipales = document.querySelectorAll(".principal-tab");
 const panelesPrincipales = document.querySelectorAll(".principal-panel");
 const ordenEmpleados = document.getElementById("ordenEmpleados");
+const selectorColorTema = document.getElementById("colorTema");
+const botonRestablecerColorTema = document.getElementById("restablecerColorTema");
 let ordenEmpleadosActual = "unidad";
+
+function aplicarColorTema(color) {
+    if (!/^#[\da-f]{6}$/i.test(color)) return;
+    const [rojo, verde, azul] = color.slice(1).match(/.{2}/g).map((componente) => parseInt(componente, 16));
+    const estilo = document.documentElement.style;
+    estilo.setProperty("--color-acento", color);
+    estilo.setProperty("--color-acento-oscuro", `#${[rojo, verde, azul].map((componente) => Math.round(componente * 0.78).toString(16).padStart(2, "0")).join("")}`);
+    estilo.setProperty("--color-acento-suave", `rgb(${rojo}, ${verde}, ${azul})`);
+    estilo.setProperty("--color-acento-rgb", `${rojo}, ${verde}, ${azul}`);
+}
+
+if (selectorColorTema) {
+    const colorGuardado = localStorage.getItem(STORAGE_COLOR_TEMA_KEY);
+    if (colorGuardado && /^#[\da-f]{6}$/i.test(colorGuardado)) selectorColorTema.value = colorGuardado;
+    aplicarColorTema(selectorColorTema.value);
+    selectorColorTema.addEventListener("input", () => {
+        aplicarColorTema(selectorColorTema.value);
+        localStorage.setItem(STORAGE_COLOR_TEMA_KEY, selectorColorTema.value);
+    });
+    botonRestablecerColorTema?.addEventListener("click", () => {
+        selectorColorTema.value = "#2563eb";
+        aplicarColorTema(selectorColorTema.value);
+        localStorage.removeItem(STORAGE_COLOR_TEMA_KEY);
+    });
+}
 
 const diasSemana = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 const catalogoTurnos = [
@@ -293,6 +321,7 @@ const PERFILES_PROFESION = {
         descripcion: "Sin restricciones propias: se usan solo las reglas generales y de la unidad."
     }
 };
+const PROFESION_POR_ROL_EXCLUSIVO = { TC: "Coordinador" };
 let cargoFiltroActual = "";
 
 function obtenerPerfilProfesion(cargo) {
@@ -311,15 +340,18 @@ function codigoEnGruposPerfil(codigo, perfil) {
 // Punto único de control: un turno o rol solo se asigna si corresponde a la profesión del empleado.
 function turnoCompatibleConProfesion(regla, turno) {
     if (["Descanso", "Libre", "Vacaciones"].includes(turno)) return true;
+    const profesionExclusiva = PROFESION_POR_ROL_EXCLUSIVO[String(turno).toUpperCase()];
+    if (profesionExclusiva && (regla?.cargo || "Otros") !== profesionExclusiva) return false;
     if (regla?.perfilProfesionActivo === false) return true;
     return codigoEnGruposPerfil(turno, obtenerPerfilProfesion(regla?.cargo));
 }
 
 function filtrarTurnosPorPerfil(turnos, regla) {
-    if (regla?.perfilProfesionActivo === false) return turnos;
+    const compatibles = turnos.filter((turno) => turnoCompatibleConProfesion(regla, turno));
+    if (regla?.perfilProfesionActivo === false) return compatibles;
     const perfil = obtenerPerfilProfesion(regla?.cargo);
-    const permitidos = turnos.filter((turno) => turno === "Vacaciones" || codigoEnGruposPerfil(turno, perfil));
-    return permitidos.some((turno) => turno !== "Vacaciones") ? permitidos : turnos;
+    const permitidos = compatibles.filter((turno) => turno === "Vacaciones" || codigoEnGruposPerfil(turno, perfil));
+    return permitidos.some((turno) => turno !== "Vacaciones") ? permitidos : compatibles;
 }
 
 function obtenerMaxConsecutivosEfectivo(regla) {
@@ -357,17 +389,28 @@ function aplicarPerfilProfesionAEmpleado(nombre) {
 }
 
 function aplicarPerfilAProfesion(cargo) {
-    const afectados = empleados.filter((nombre) => (reglasPorEmpleado[nombre]?.cargo || "Otros") === cargo);
+    const afectados = empleados.filter((nombre) => cargoDeEmpleado(nombre) === cargo);
     const aplicados = afectados.filter(aplicarPerfilProfesionAEmpleado).length;
     if (aplicados) {
         guardarReglas();
         mostrarEmpleados();
+        actualizarCuadroTrasCambioPersonal();
     }
     return { total: afectados.length, aplicados };
 }
 
 function cargoDeEmpleado(nombre) {
     return reglasPorEmpleado[nombre]?.cargo || "Otros";
+}
+
+function obtenerEmpleadosDeProfesion(cargo = "") {
+    return empleados.filter((nombre) => !cargo || cargoDeEmpleado(nombre) === cargo);
+}
+
+function actualizarCuadroTrasCambioPersonal() {
+    if (asignacionesActuales.length && document.getElementById("panelManual")?.hidden !== false) {
+        generarTurnos();
+    }
 }
 
 // Un único filtro compartido por Gestión de personal y Generador/cuadrante.
@@ -397,7 +440,7 @@ function renderizarBotonesProfesion(contenedor) {
     contenedor.innerHTML = "";
     const opciones = [["", "Todas"], ...Object.keys(PERFILES_PROFESION).map((cargo) => [cargo, cargo])];
     opciones.forEach(([cargo, etiqueta]) => {
-        const cantidad = empleados.filter((nombre) => !cargo || (reglasPorEmpleado[nombre]?.cargo || "Otros") === cargo).length;
+        const cantidad = empleados.filter((nombre) => !cargo || cargoDeEmpleado(nombre) === cargo).length;
         const boton = document.createElement("button");
         boton.type = "button";
         boton.className = "boton-profesion" + (cargoFiltroActual === cargo ? " activo" : "");
@@ -419,8 +462,12 @@ function aplicarPerfilProfesionSeleccionada() {
 
 function generarTurnosProfesionSeleccionada() {
     if (!cargoFiltroActual) return;
-    if (!empleados.some((nombre) => (reglasPorEmpleado[nombre]?.cargo || "Otros") === cargoFiltroActual)) {
-        alert(`No hay empleados con el cargo ${cargoFiltroActual}.`);
+    const empleadosActivos = empleados.filter((nombre) =>
+        cargoDeEmpleado(nombre) === cargoFiltroActual &&
+        reglasPorEmpleado[nombre]?.participaRotacion !== false
+    );
+    if (!empleadosActivos.length) {
+        alert(`No hay empleados activos con el cargo ${cargoFiltroActual}. Activa al menos uno para generar su cuadro.`);
         return;
     }
     generarTurnosDesdeBoton();
@@ -437,6 +484,7 @@ function aplicarPerfilAlEmpleadoActivo() {
     guardarReglas();
     mostrarEmpleados();
     abrirModalEmpleado(nombre);
+    actualizarCuadroTrasCambioPersonal();
     alert("Perfil profesional aplicado");
 }
 
@@ -884,7 +932,11 @@ function cargarCambiosManuales() {
 
     try {
         const datos = JSON.parse(guardados);
-        return datos && typeof datos === "object" ? datos : {};
+        if (!datos || typeof datos !== "object") return {};
+        Object.keys(datos).forEach((clave) => {
+            if (datos[clave] === "Libre") datos[clave] = "Descanso";
+        });
+        return datos;
     } catch (error) {
         console.error("No se pudieron cargar los cambios manuales de turnos", error);
         return {};
@@ -1892,7 +1944,7 @@ function mostrarEmpleados() {
     const textoBusqueda = buscadorEmpleados?.value.trim().toLocaleLowerCase("es-ES") || "";
     const empleadosFiltrados = empleados.filter((nombre) => {
         const unidad = reglasPorEmpleado[nombre]?.rotacionUnidades || "";
-        if (cargoFiltroActual && (reglasPorEmpleado[nombre]?.cargo || "Otros") !== cargoFiltroActual) return false;
+        if (cargoFiltroActual && cargoDeEmpleado(nombre) !== cargoFiltroActual) return false;
         return `${nombre} ${unidad}`.toLocaleLowerCase("es-ES").includes(textoBusqueda);
     });
 
@@ -1902,13 +1954,13 @@ function mostrarEmpleados() {
         const regla = reglasPorEmpleado[nombre] || {};
         const item = document.createElement("div");
         item.className = "empleado-item" + (empleadoActivo.nombre === nombre ? " activo" : "");
-        item.dataset.cargo = regla.cargo || "Otros";
+        item.dataset.cargo = cargoDeEmpleado(nombre);
         const colorUnidad = obtenerColorUnidad(obtenerUnidadAsignada(regla, ""), regla.colorUnidad);
         item.style.setProperty("--color-unidad", colorUnidad);
         const ficha = document.createElement("button");
         ficha.type = "button";
         ficha.className = "empleado-ficha";
-        ficha.innerHTML = `<strong>${nombre}</strong><small><span class="indicador-color-unidad" style="background-color: ${colorUnidad}"></span>${regla.rotacionUnidades || "Sin unidad"}</small><small class="cargo-empleado-lista">${regla.cargo || "Otros"}</small>`;
+        ficha.innerHTML = `<strong>${nombre}</strong><small><span class="indicador-color-unidad" style="background-color: ${colorUnidad}"></span>${regla.rotacionUnidades || "Sin unidad"}</small><small class="cargo-empleado-lista">${cargoDeEmpleado(nombre)}</small>`;
         ficha.addEventListener("click", () => abrirModalEmpleado(nombre));
 
         const botonEliminar = document.createElement("button");
@@ -1937,6 +1989,7 @@ function mostrarEmpleados() {
             };
             guardarReglas();
             item.classList.toggle("excluido", !checkbox.checked);
+            actualizarCuadroTrasCambioPersonal();
         });
         const indicador = document.createElement("span");
         indicador.className = "interruptor-pista";
@@ -2015,24 +2068,27 @@ function compararEmpleados(nombreA, nombreB, criterio) {
 function actualizarBotonTodosEmpleados() {
     if (!botonTodosEmpleados) return;
 
-    const todosActivos = empleados.length > 0 && empleados.every((nombre) => {
+    const empleadosObjetivo = obtenerEmpleadosDeProfesion(cargoFiltroActual);
+    const todosActivos = empleadosObjetivo.length > 0 && empleadosObjetivo.every((nombre) => {
         return reglasPorEmpleado[nombre]?.participaRotacion !== false;
     });
-    botonTodosEmpleados.textContent = todosActivos ? "Desactivar todos" : "Activar todos";
+    const alcance = cargoFiltroActual ? ` ${cargoFiltroActual}` : "";
+    botonTodosEmpleados.textContent = `${todosActivos ? "Desactivar" : "Activar"} todos${alcance}`;
     botonTodosEmpleados.setAttribute("aria-label", todosActivos
-        ? "Desactivar todos los empleados de la rotación"
-        : "Activar todos los empleados para la rotación");
+        ? `Desactivar todos${alcance} de la rotación`
+        : `Activar todos${alcance} para la rotación`);
 }
 
 function alternarTodosLosEmpleados() {
-    if (!empleados.length) return;
+    const empleadosObjetivo = obtenerEmpleadosDeProfesion(cargoFiltroActual);
+    if (!empleadosObjetivo.length) return;
 
-    const todosActivos = empleados.every((nombre) => {
+    const todosActivos = empleadosObjetivo.every((nombre) => {
         return reglasPorEmpleado[nombre]?.participaRotacion !== false;
     });
     const nuevoEstado = !todosActivos;
 
-    empleados.forEach((nombre) => {
+    empleadosObjetivo.forEach((nombre) => {
         reglasPorEmpleado[nombre] = {
             ...reglasPorEmpleado[nombre],
             participaRotacion: nuevoEstado
@@ -2041,6 +2097,7 @@ function alternarTodosLosEmpleados() {
 
     guardarReglas();
     mostrarEmpleados();
+    actualizarCuadroTrasCambioPersonal();
 }
 
 function eliminarEmpleadoDesdeLista(nombre) {
@@ -2071,6 +2128,7 @@ function eliminarEmpleadoDesdeLista(nombre) {
         cerrarModal();
     }
     mostrarEmpleados();
+    actualizarCuadroTrasCambioPersonal();
 }
 
 function renderizarReglasEmpleadoModal(nombre) {
@@ -2683,6 +2741,7 @@ function guardarCambiosEmpleado() {
     mostrarEmpleados();
     renderizarDiasPorRol();
     abrirModalEmpleado(empleado);
+    actualizarCuadroTrasCambioPersonal();
     alert("Cambios guardados correctamente");
 }
 
@@ -2958,10 +3017,38 @@ function manejarArchivoExcel(event) {
     lector.readAsArrayBuffer(archivo);
 }
 
-function generarTurnos() {
+function limpiarCuadroGenerado() {
+    asignacionesActuales = [];
+    fechasPeriodoActual = [];
+    avisosCobertura.clear();
+    semillasContinuidad = null;
+    informeGenerado = false;
+    if (cuadrosTurnos) cuadrosTurnos.innerHTML = "";
+    if (tituloCuadro) tituloCuadro.textContent = "Aún no hay un cuadrante generado";
+    if (detalleCuadro) detalleCuadro.textContent = "Selecciona un periodo y genera los turnos para ver la planificación.";
+    if (estadoCuadro) {
+        estadoCuadro.textContent = "Pendiente";
+        estadoCuadro.className = "estado-cuadro estado-pendiente";
+    }
+    [metricaEmpleados, metricaUnidades, metricaDias, metricaCambios].forEach((metrica) => {
+        if (metrica) metrica.textContent = "0";
+    });
+    if (botonImprimirCuadro) botonImprimirCuadro.disabled = true;
+    if (botonDescargarCuadro) botonDescargarCuadro.disabled = true;
+    if (botonImagenCuadro) botonImagenCuadro.disabled = true;
+    const resultadoIndividual = document.getElementById("resultadoIndividual");
+    if (resultadoIndividual) resultadoIndividual.innerHTML = "";
+    prepararTurnosIndividuales();
+    mostrarVistaCuadro("cuadro");
+    actualizarEstadoInforme();
+    actualizarBotonesModoManual();
+}
+
+function generarTurnos(alCompletar = null) {
     if (!cuadrosTurnos) return;
     if (generacionEnCurso) return;
     if (empleados.length === 0) {
+        limpiarCuadroGenerado();
         alert("Añade al menos un empleado para generar turnos");
         return;
     }
@@ -2971,6 +3058,7 @@ function generarTurnos() {
         return regla.participaRotacion !== false;
     });
     if (empleadosActivos.length === 0) {
+        limpiarCuadroGenerado();
         alert("Activa al menos un empleado para generar la rotación");
         return;
     }
@@ -2991,6 +3079,7 @@ function generarTurnos() {
     actualizarProgresoGeneracion(5, "Preparando el cuadro...");
 
     window.setTimeout(() => {
+        let generacionExitosa = false;
         try {
             cuadrosTurnos.innerHTML = "";
             actualizarProgresoGeneracion(25, "Calculando asignaciones...");
@@ -3004,6 +3093,7 @@ function generarTurnos() {
             actualizarProgresoGeneracion(85, "Organizando el cuadrante por meses...");
             renderizarCuadrosVisibles();
             finalizarProgresoGeneracion();
+            generacionExitosa = true;
         } catch (error) {
             actualizarProgresoGeneracion(100, "No se pudo generar el cuadro");
             console.error("No se pudo generar el cuadro de turnos", error);
@@ -3013,6 +3103,14 @@ function generarTurnos() {
             botonesGeneracion.forEach((boton, indice) => {
                 boton.disabled = estadosBotones[indice];
             });
+            if (generacionExitosa && typeof alCompletar === "function") {
+                try {
+                    alCompletar();
+                } catch (error) {
+                    console.error("No se pudo completar la acción posterior a generar turnos", error);
+                    alert("Se generó el cuadro, pero no se pudo completar la operación solicitada.");
+                }
+            }
         }
     }, 20);
 }
@@ -3021,9 +3119,7 @@ function generarTurnos() {
 function renderizarCuadrosVisibles() {
     if (!cuadrosTurnos) return;
     cuadrosTurnos.innerHTML = "";
-    const visibles = cargoFiltroActual
-        ? asignacionesActuales.filter((asignacion) => cargoDeEmpleado(asignacion.empleado) === cargoFiltroActual)
-        : asignacionesActuales;
+    const visibles = obtenerAsignacionesVisibles();
     renderizarPanelProfesiones();
     actualizarResumenCuadro(visibles, fechasPeriodoActual, cargoFiltroActual ? `profesión ${cargoFiltroActual}` : "todas");
 
@@ -3039,6 +3135,12 @@ function renderizarCuadrosVisibles() {
             renderizarCuadroGrupo(grupo, visibles, fechasPeriodoActual);
         }
     });
+}
+
+function obtenerAsignacionesVisibles() {
+    return cargoFiltroActual
+        ? asignacionesActuales.filter((asignacion) => cargoDeEmpleado(asignacion.empleado) === cargoFiltroActual)
+        : asignacionesActuales;
 }
 
 function construirAsignaciones(empleadosActivos, fechasPeriodo) {
@@ -3141,7 +3243,7 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
                 const cambioManual = cambiosTurnosManuales[claveManual];
                 const vacacionesProtegidas = reglasAplicadas.vacacionesImpidenTurno.activa && estaEnVacaciones(regla, fechasPeriodo[indiceDia].valor);
                 const esVacacionManualFueraDeRango = cambioManual === "Vacaciones" && !vacacionesProtegidas;
-                if (cambioManual && !vacacionesProtegidas && !esVacacionManualFueraDeRango) {
+                if (cambioManual && turnoCompatibleConProfesion(regla, cambioManual) && !vacacionesProtegidas && !esVacacionManualFueraDeRango) {
                     // El cambio manual solo afecta a esta celda: libera el puesto automático y fija
                     // la unidad del día sin tocar la unidad base ni a los demás empleados.
                     const unidadManual = detallesCambiosManuales[claveManual]?.unidadNueva;
@@ -3672,7 +3774,7 @@ const NO_TRABAJA = ["Descanso", "Libre", "Vacaciones"];
 
 function calcularInformeCuadro() {
     const festivos = obtenerFestivos();
-    const filas = asignacionesActuales.filter((asignacion) => !cargoFiltroActual || cargoDeEmpleado(asignacion.empleado) === cargoFiltroActual).map((asignacion) => {
+    const filas = obtenerAsignacionesVisibles().map((asignacion) => {
         const turnos = asignacion.turnos;
         const fila = { empleado: asignacion.empleado, unidad: asignacion.unidad, jornada: asignacion.porcentaje,
             horas: asignacion.horas, maximo: null, dias: 0, descansos: 0, vacaciones: 0, especiales: 0, mananas: 0, tardes: 0, cambios: 0 };
@@ -3710,7 +3812,7 @@ function mostrarVistaCuadro(vista) {
 }
 
 function actualizarEstadoInforme() {
-    const hay = asignacionesActuales.length > 0;
+    const hay = obtenerAsignacionesVisibles().length > 0;
     document.getElementById("botonGenerarInforme").disabled = !hay;
     document.getElementById("botonDescargarInforme").disabled = !hay || !informeGenerado;
     document.getElementById("resultadoInforme").hidden = !informeGenerado || !hay;
@@ -3757,13 +3859,14 @@ function renderizarInformeCuadro() {
 }
 
 function descargarInformeCsv() {
-    if (!asignacionesActuales.length || !fechasPeriodoActual.length) return;
+    if (!obtenerAsignacionesVisibles().length || !fechasPeriodoActual.length) return;
     const filas = [["Empleado", "Unidad", "Jornada %", "Horas trabajadas", "Máx. periodo", "Días trabajados", "Descansos", "Vacaciones", "Fin de semana / festivo", "Mañanas", "Tardes", "Cambios manuales"]];
     calcularInformeCuadro().forEach((f) => filas.push([f.empleado, f.unidad, f.jornada, f.horas, f.maximo === null ? "" : Math.round(f.maximo * 10) / 10, f.dias, f.descansos, f.vacaciones, f.especiales, f.mananas, f.tardes, f.cambios]));
     const contenido = filas.map((fila) => fila.map((valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";")).join("\n");
     const enlace = document.createElement("a");
     enlace.href = URL.createObjectURL(new Blob(["\ufeff", contenido], { type: "text/csv;charset=utf-8" }));
-    enlace.download = `informe-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.csv`;
+    const profesion = cargoFiltroActual ? `-${cargoFiltroActual}` : "";
+    enlace.download = `informe${profesion}-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.csv`;
     enlace.click();
     URL.revokeObjectURL(enlace.href);
 }
@@ -3880,6 +3983,12 @@ function actualizarBotonContinuidadSemanal() {
 }
 
 function generarContinuidadSemanalDesdeCuadros() {
+    const empleadosObjetivo = new Set(obtenerAsignacionesVisibles().map((asignacion) => asignacion.empleado));
+    if (!empleadosObjetivo.size) {
+        alert("Genera primero el cuadro de la profesión que quieres continuar.");
+        return;
+    }
+
     const cuadrosOrigen = obtenerCuadrosParaContinuidadSemanal();
     if (!cuadrosOrigen) {
         alert("Guarda dos cuadros consecutivos de lunes a domingo para generar la continuidad semanal.");
@@ -3906,7 +4015,7 @@ function generarContinuidadSemanalDesdeCuadros() {
     const fechasDestino = obtenerFechasPeriodo(inicio, fin);
     const desplazamientoInicial = ((diferenciaDiasEntreFechas(cuadroA.inicio, inicio) % 14) + 14) % 14;
     registrarHistorialCambios();
-    empleados.forEach((empleado) => fechasDestino.forEach((fecha) => {
+    empleadosObjetivo.forEach((empleado) => fechasDestino.forEach((fecha) => {
         const clave = claveCambioTurno(empleado, fecha.valor);
         delete cambiosTurnosManuales[clave];
         delete horariosManualesTurnos[clave];
@@ -3920,61 +4029,65 @@ function generarContinuidadSemanalDesdeCuadros() {
 
     fechasPeriodoManuales = true;
     fechaFinTurnos.value = fin;
-    generarTurnos();
-
-    const empleadosSinSecuencia = [];
-    asignacionesActuales.forEach((asignacion) => {
-        const secuencia = secuencias.get(asignacion.empleado);
-        if (!secuencia) {
-            empleadosSinSecuencia.push(asignacion.empleado);
-            return;
-        }
-        fechasDestino.forEach((fecha, indice) => {
-            const indiceSecuencia = (desplazamientoInicial + indice) % secuencia.length;
-            const turno = secuencia[indiceSecuencia];
-            const clave = claveCambioTurno(asignacion.empleado, fecha.valor);
-            const unidad = obtenerDatoSecuenciaSemanal(cuadroA, cuadroB, "unidades", asignacion.empleado, indiceSecuencia) || asignacion.unidad;
-            const horario = obtenerDatoSecuenciaSemanal(cuadroA, cuadroB, "horarios", asignacion.empleado, indiceSecuencia);
-            cambiosTurnosManuales[clave] = turno;
-            if (horario) horariosManualesTurnos[clave] = horario;
-            detallesCambiosManuales[clave] = {
-                turnoAnterior: asignacion.turnos[indice],
-                unidadAnterior: asignacion.unidadesPorDia?.[indice] || asignacion.unidad,
-                turnoNuevo: turno,
-                unidadNueva: ["Descanso", "Libre"].includes(turno) ? asignacion.unidad : unidad,
-                observacion: "",
-                ordenadoPor: "",
-                origen: "continuidad-semanal",
-                registradoEl: new Date().toISOString()
-            };
+    generarTurnos(() => {
+        const empleadosSinSecuencia = [];
+        obtenerAsignacionesVisibles().forEach((asignacion) => {
+            const secuencia = secuencias.get(asignacion.empleado);
+            if (!secuencia) {
+                empleadosSinSecuencia.push(asignacion.empleado);
+                return;
+            }
+            fechasDestino.forEach((fecha, indice) => {
+                const indiceSecuencia = (desplazamientoInicial + indice) % secuencia.length;
+                const turno = secuencia[indiceSecuencia];
+                const clave = claveCambioTurno(asignacion.empleado, fecha.valor);
+                const unidad = obtenerDatoSecuenciaSemanal(cuadroA, cuadroB, "unidades", asignacion.empleado, indiceSecuencia) || asignacion.unidad;
+                const horario = obtenerDatoSecuenciaSemanal(cuadroA, cuadroB, "horarios", asignacion.empleado, indiceSecuencia);
+                cambiosTurnosManuales[clave] = turno;
+                if (horario) horariosManualesTurnos[clave] = horario;
+                detallesCambiosManuales[clave] = {
+                    turnoAnterior: asignacion.turnos[indice],
+                    unidadAnterior: asignacion.unidadesPorDia?.[indice] || asignacion.unidad,
+                    turnoNuevo: turno,
+                    unidadNueva: ["Descanso", "Libre"].includes(turno) ? asignacion.unidad : unidad,
+                    observacion: "",
+                    ordenadoPor: "",
+                    origen: "continuidad-semanal",
+                    registradoEl: new Date().toISOString()
+                };
+            });
+        });
+        guardarCambiosManuales();
+        guardarHorariosManuales();
+        guardarDetallesCambiosManuales();
+        generarTurnos(() => {
+            if (empleadosSinSecuencia.length) {
+                alert(`La continuidad se aplicó. Sin secuencia guardada para: ${empleadosSinSecuencia.join(", ")}; se mantiene la propuesta automática para esas personas.`);
+            }
         });
     });
-    guardarCambiosManuales();
-    guardarHorariosManuales();
-    guardarDetallesCambiosManuales();
-    generarTurnos();
-    if (empleadosSinSecuencia.length) {
-        alert(`La continuidad se aplicó. Sin secuencia guardada para: ${empleadosSinSecuencia.join(", ")}; se mantiene la propuesta automática para esas personas.`);
-    }
 }
 
 function guardarCuadroActual() {
-    if (!asignacionesActuales.length) return;
+    const asignacionesVisibles = obtenerAsignacionesVisibles();
+    if (!asignacionesVisibles.length || !fechasPeriodoActual.length) return;
     const campoNombre = document.getElementById("nombreCuadroGuardar");
-    const nombre = campoNombre.value.trim() || `Cuadrante ${fechasPeriodoActual[0].valor} a ${fechasPeriodoActual.at(-1).valor}`;
+    const alcance = cargoFiltroActual ? ` ${cargoFiltroActual}` : "";
+    const nombre = campoNombre.value.trim() || `Cuadrante${alcance} ${fechasPeriodoActual[0].valor} a ${fechasPeriodoActual.at(-1).valor}`;
     campoNombre.value = "";
     const cuadro = {
         id: String(Date.now()),
         nombre: nombre.trim(),
         inicio: fechasPeriodoActual[0].valor,
         fin: fechasPeriodoActual.at(-1).valor,
+        cargo: cargoFiltroActual,
         unidad: "todas",
-        turnos: Object.fromEntries(asignacionesActuales.map((asignacion) => [asignacion.empleado, asignacion.turnos])),
-        unidades: Object.fromEntries(asignacionesActuales.map((asignacion) => [
+        turnos: Object.fromEntries(asignacionesVisibles.map((asignacion) => [asignacion.empleado, asignacion.turnos])),
+        unidades: Object.fromEntries(asignacionesVisibles.map((asignacion) => [
             asignacion.empleado,
             fechasPeriodoActual.map((_, indice) => asignacion.unidadesPorDia?.[indice] || asignacion.unidad)
         ])),
-        horarios: Object.fromEntries(asignacionesActuales.map((asignacion) => [
+        horarios: Object.fromEntries(asignacionesVisibles.map((asignacion) => [
             asignacion.empleado,
             fechasPeriodoActual.map((fecha) => horariosManualesTurnos[claveCambioTurno(asignacion.empleado, fecha.valor)] || "")
         ]))
@@ -3996,39 +4109,72 @@ function guardarCuadroActual() {
 function recuperarCuadroGuardado() {
     const cuadro = cuadrosGuardados.find((item) => item.id === document.getElementById("cuadrosGuardados").value);
     if (!cuadro) return;
+    establecerFiltroProfesion(cuadro.cargo || "");
     if (fechaInicioTurnos) fechaInicioTurnos.value = cuadro.inicio;
     fechasPeriodoManuales = true;
     if (fechaFinTurnos) fechaFinTurnos.value = cuadro.fin;
     registrarHistorialCambios();
     const fechas = obtenerFechasPeriodo(cuadro.inicio, cuadro.fin);
-    Object.keys(cuadro.turnos).forEach((empleado) => fechas.forEach((fecha) => {
-        delete cambiosTurnosManuales[claveCambioTurno(empleado, fecha.valor)];
+    const empleadosGuardados = Object.keys(cuadro.turnos || {});
+    empleadosGuardados.forEach((empleado) => fechas.forEach((fecha) => {
+        const clave = claveCambioTurno(empleado, fecha.valor);
+        delete cambiosTurnosManuales[clave];
+        delete horariosManualesTurnos[clave];
+        delete detallesCambiosManuales[clave];
     }));
-    generarTurnos();
-    asignacionesActuales.forEach((asignacion) => {
-        const guardados = cuadro.turnos[asignacion.empleado];
-        if (!guardados) return;
-        guardados.forEach((turno, i) => {
-            if (turno !== asignacion.turnos[i] && fechasPeriodoActual[i]) {
-                cambiosTurnosManuales[claveCambioTurno(asignacion.empleado, fechasPeriodoActual[i].valor)] = turno;
-            }
+    generarTurnos(() => {
+        asignacionesActuales.forEach((asignacion) => {
+            const turnosGuardados = cuadro.turnos[asignacion.empleado];
+            if (!Array.isArray(turnosGuardados)) return;
+            turnosGuardados.forEach((turno, indice) => {
+                const fecha = fechas[indice];
+                if (!fecha || typeof turno !== "string") return;
+                const clave = claveCambioTurno(asignacion.empleado, fecha.valor);
+                const unidadAnterior = asignacion.unidadesPorDia?.[indice] || asignacion.unidad;
+                const unidadesGuardadas = cuadro.unidades?.[asignacion.empleado];
+                const unidadNueva = unidadesGuardadas?.[indice] || asignacion.unidad;
+                const turnoAnterior = asignacion.turnos[indice];
+                if (turno !== turnoAnterior || !unidadesSonIguales(unidadNueva, unidadAnterior)) {
+                    cambiosTurnosManuales[clave] = turno;
+                    detallesCambiosManuales[clave] = {
+                        turnoAnterior,
+                        unidadAnterior,
+                        turnoNuevo: turno,
+                        unidadNueva,
+                        observacion: "",
+                        ordenadoPor: "",
+                        origen: "cuadro-guardado",
+                        registradoEl: new Date().toISOString()
+                    };
+                }
+
+                const horarioGuardado = cuadro.horarios?.[asignacion.empleado]?.[indice] || "";
+                if (horarioGuardado) horariosManualesTurnos[clave] = horarioGuardado;
+            });
         });
+        guardarCambiosManuales();
+        guardarHorariosManuales();
+        guardarDetallesCambiosManuales();
+        generarTurnos();
     });
-    guardarCambiosManuales();
-    generarTurnos();
 }
 
-// Deja todas las celdas del cuadro en "Libre" para asignar los turnos a mano (las vacaciones se respetan).
+// Deja todas las celdas del cuadro en "Descanso" para asignar los turnos a mano (las vacaciones se respetan).
 function limpiarCuadro() {
-    if (!asignacionesActuales.length) generarTurnos();
-    if (!asignacionesActuales.length || !fechasPeriodoActual.length) return;
-    if (!confirm("¿Limpiar el cuadro? Todas las celdas quedarán libres para asignarlas manualmente (se puede deshacer).")) return;
+    if (!asignacionesActuales.length) {
+        generarTurnos(() => limpiarCuadro());
+        return;
+    }
+    const asignacionesVisibles = obtenerAsignacionesVisibles();
+    if (!asignacionesVisibles.length || !fechasPeriodoActual.length) return;
+    const alcance = cargoFiltroActual ? ` de ${cargoFiltroActual}` : "";
+    if (!confirm(`¿Limpiar el cuadro${alcance}? Sus celdas quedarán libres para asignarlas manualmente (se puede deshacer).`)) return;
     registrarHistorialCambios();
-    asignacionesActuales.forEach((asignacion) => {
+    asignacionesVisibles.forEach((asignacion) => {
         fechasPeriodoActual.forEach((fecha, indice) => {
             if (asignacion.turnos[indice] === "Vacaciones") return;
             const clave = claveCambioTurno(asignacion.empleado, fecha.valor);
-            cambiosTurnosManuales[clave] = "Libre";
+            cambiosTurnosManuales[clave] = "Descanso";
             delete horariosManualesTurnos[clave];
             delete detallesCambiosManuales[clave];
         });
@@ -4040,7 +4186,8 @@ function limpiarCuadro() {
 }
 
 function generarContinuidadTurnos() {
-    if (!asignacionesActuales.length || !fechasPeriodoActual.length) {
+    const asignacionesVisibles = obtenerAsignacionesVisibles();
+    if (!asignacionesVisibles.length || !fechasPeriodoActual.length) {
         alert("Genera o carga primero el cuadro manual que quieres continuar.");
         return;
     }
@@ -4060,10 +4207,11 @@ function generarContinuidadTurnos() {
     const inicio = formatearFecha(siguienteInicio);
     const fin = formatearFecha(siguienteFin);
 
-    if (!confirm(`Se generará la continuidad del ${inicio} al ${fin} usando el último turno manual de cada trabajador. ¿Continuar?`)) return;
+    const alcance = cargoFiltroActual ? ` de ${cargoFiltroActual}` : " de todo el personal";
+    if (!confirm(`Se generará la continuidad${alcance} del ${inicio} al ${fin} usando el último turno de cada trabajador. ¿Continuar?`)) return;
 
     const semillas = {};
-    asignacionesActuales.forEach((asignacion) => {
+    asignacionesVisibles.forEach((asignacion) => {
         const turnosPermitidos = obtenerTurnosResponsabilidad(asignacion.unidad, asignacion.regla)
             .filter((turno) => !["Vacaciones", "Descanso", "Libre"].includes(turno));
         if (!turnosPermitidos.length) return;
@@ -4076,7 +4224,7 @@ function generarContinuidadTurnos() {
 
     const fechasSiguientes = obtenerFechasPeriodo(inicio, fin);
     registrarHistorialCambios();
-    empleados.forEach((empleado) => fechasSiguientes.forEach((fecha) => {
+    asignacionesVisibles.forEach(({ empleado }) => fechasSiguientes.forEach((fecha) => {
         const clave = claveCambioTurno(empleado, fecha.valor);
         delete cambiosTurnosManuales[clave];
         delete horariosManualesTurnos[clave];
@@ -4131,10 +4279,15 @@ function aplicarModoManual(activo) {
 
 function actualizarBotonesModoManual() {
     const hayCuadro = asignacionesActuales.length > 0;
-    ["botonGuardarCuadro", "botonImprimirManual", "botonDescargarManual", "botonContinuidadTurnos"].forEach((id) => {
-        const boton = document.getElementById(id);
-        if (boton) boton.disabled = !hayCuadro;
-    });
+    const hayCuadroVisible = obtenerAsignacionesVisibles().length > 0;
+    const botonGuardar = document.getElementById("botonGuardarCuadro");
+    const botonImprimir = document.getElementById("botonImprimirManual");
+    const botonDescargar = document.getElementById("botonDescargarManual");
+    const botonContinuidad = document.getElementById("botonContinuidadTurnos");
+    if (botonGuardar) botonGuardar.disabled = !hayCuadroVisible;
+    if (botonImprimir) botonImprimir.disabled = !hayCuadroVisible;
+    if (botonDescargar) botonDescargar.disabled = !hayCuadroVisible;
+    if (botonContinuidad) botonContinuidad.disabled = !hayCuadro;
     actualizarBotonContinuidadSemanal();
 }
 
@@ -4150,7 +4303,8 @@ function cargarCuadroBase() {
     const fin = fechaFinTurnos?.value || obtenerFechaFinSemana();
     if (fin >= inicio) {
         const fechas = obtenerFechasPeriodo(inicio, fin);
-        const claves = empleados.flatMap((empleado) => fechas.map((fecha) => claveCambioTurno(empleado, fecha.valor)))
+        const empleadosVisibles = new Set(obtenerAsignacionesVisibles().map((asignacion) => asignacion.empleado));
+        const claves = Array.from(empleadosVisibles).flatMap((empleado) => fechas.map((fecha) => claveCambioTurno(empleado, fecha.valor)))
             .filter((clave) => cambiosTurnosManuales[clave] !== undefined);
         if (claves.length) {
             if (!confirm("Se cargará la propuesta automática y se descartarán los cambios manuales del periodo (se puede deshacer). ¿Continuar?")) return;
@@ -4181,6 +4335,7 @@ aplicarEstadoMapaAsignacion(localStorage.getItem(STORAGE_MAPA_ASIGNACION_KEY) !=
 aplicarModoManual(localStorage.getItem(STORAGE_MODO_MANUAL_KEY) === "1");
 
 function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
+    const hayCuadroVisible = asignaciones.length > 0 && fechasPeriodo.length > 0;
     const unidades = new Set(asignaciones.map((asignacion) => asignacion.unidad));
     const cambiosEnPeriodo = asignaciones.reduce((total, asignacion) => {
         return total + fechasPeriodo.filter((fecha, indice) => {
@@ -4192,7 +4347,10 @@ function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
     const inicio = fechasPeriodo[0]?.etiqueta || "";
     const fin = fechasPeriodo[fechasPeriodo.length - 1]?.etiqueta || "";
 
-    if (tituloCuadro) tituloCuadro.textContent = `Cuadrante del ${inicio} al ${fin}`;
+    if (tituloCuadro) {
+        const profesion = cargoFiltroActual ? ` de ${cargoFiltroActual}` : "";
+        tituloCuadro.textContent = `Cuadrante${profesion} del ${inicio} al ${fin}`;
+    }
     const excedidos = asignaciones.filter((asignacion) => asignacion.superaHoras).map((asignacion) => asignacion.empleado);
     const avisoHoras = excedidos.length ? ` · Aviso: superan el máximo de horas anuales (proporcional al periodo): ${excedidos.join(", ")}.` : "";
     const avisoCobertura = avisosCobertura.size
@@ -4203,9 +4361,9 @@ function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
         estadoCuadro.textContent = "Generado";
         estadoCuadro.className = "estado-cuadro estado-generado";
     }
-    if (botonImprimirCuadro) botonImprimirCuadro.disabled = false;
-    if (botonDescargarCuadro) botonDescargarCuadro.disabled = false;
-    if (botonImagenCuadro) botonImagenCuadro.disabled = false;
+    if (botonImprimirCuadro) botonImprimirCuadro.disabled = !hayCuadroVisible;
+    if (botonDescargarCuadro) botonDescargarCuadro.disabled = !hayCuadroVisible;
+    if (botonImagenCuadro) botonImagenCuadro.disabled = !hayCuadroVisible;
     if (informeGenerado) renderizarInformeCuadro(); else actualizarEstadoInforme();
     actualizarBotonesModoManual();
     if (metricaEmpleados) metricaEmpleados.textContent = asignaciones.length;
@@ -4215,10 +4373,11 @@ function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
 }
 
 function descargarCuadroCsv() {
-    if (!asignacionesActuales.length || !fechasPeriodoActual.length) return;
+    const asignacionesVisibles = obtenerAsignacionesVisibles();
+    if (!asignacionesVisibles.length || !fechasPeriodoActual.length) return;
 
     const filas = [["Empleado", "Unidad", ...fechasPeriodoActual.map((fecha) => fecha.etiqueta)]];
-    asignacionesActuales.forEach((asignacion) => {
+    asignacionesVisibles.forEach((asignacion) => {
         filas.push([asignacion.empleado, asignacion.unidad, ...asignacion.turnos]);
     });
 
@@ -4229,35 +4388,49 @@ function descargarCuadroCsv() {
     const blob = new Blob(["\ufeff", contenido], { type: "text/csv;charset=utf-8" });
     const enlace = document.createElement("a");
     enlace.href = URL.createObjectURL(blob);
-    enlace.download = `cuadrante-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.csv`;
+    const profesion = cargoFiltroActual ? `-${cargoFiltroActual}` : "";
+    enlace.download = `cuadrante${profesion}-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.csv`;
     enlace.click();
     URL.revokeObjectURL(enlace.href);
 }
 
 async function descargarCuadroImagen() {
-    if (!asignacionesActuales.length || !fechasPeriodoActual.length) return;
+    if (!obtenerAsignacionesVisibles().length || !fechasPeriodoActual.length) return;
     if (typeof html2canvas !== "function") {
         alert("No se pudo preparar la imagen. Comprueba la conexión a internet y vuelve a intentarlo.");
         return;
     }
 
     const textoOriginal = botonImagenCuadro?.textContent;
+    const informeEstabaVisible = !document.getElementById("informeCuadro").hidden;
     if (botonImagenCuadro) {
         botonImagenCuadro.disabled = true;
         botonImagenCuadro.textContent = "Preparando...";
     }
 
     try {
+        if (informeEstabaVisible) {
+            mostrarVistaCuadro("cuadro");
+            await new Promise((resolver) => requestAnimationFrame(resolver));
+        }
         const canvas = await html2canvas(cuadrosTurnos, {
             backgroundColor: "#f7f9fc",
             scale: 2,
             useCORS: true
         });
+        if (!canvas.width || !canvas.height) {
+            throw new Error("La captura del cuadro no generó una imagen válida.");
+        }
         const enlace = document.createElement("a");
         enlace.href = canvas.toDataURL("image/jpeg", 0.92);
-        enlace.download = `cuadrante-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.jpg`;
+        const profesion = cargoFiltroActual ? `-${cargoFiltroActual}` : "";
+        enlace.download = `cuadrante${profesion}-${fechasPeriodoActual[0].valor}-${fechasPeriodoActual.at(-1).valor}.jpg`;
         enlace.click();
+    } catch (error) {
+        console.error("No se pudo descargar la imagen del cuadrante", error);
+        alert("No se pudo preparar la imagen del cuadrante. Inténtalo de nuevo.");
     } finally {
+        if (informeEstabaVisible) mostrarVistaCuadro("informe");
         if (botonImagenCuadro) {
             botonImagenCuadro.disabled = false;
             botonImagenCuadro.textContent = textoOriginal;
@@ -4428,12 +4601,13 @@ function borrarTurnoCelda(empleado, fecha) {
     if (!asignacion || indice < 0) return;
     const actual = asignacion.turnos[indice];
     if (["Libre", "Descanso"].includes(actual)) return;
+    // "Libre" ya no es asignable: se borra dejando "Descanso".
     if (obtenerReglasAplicables(asignacion.regla).vacacionesImpidenTurno.activa && actual === "Vacaciones") {
         alert("No se puede borrar un día de vacaciones. Puedes desactivar la regla en Configuración de reglas.");
         return;
     }
     registrarHistorialCambios();
-    aplicarCambioCelda(empleado, fecha, "Libre", asignacion.unidad, "Turno borrado");
+    aplicarCambioCelda(empleado, fecha, "Descanso", asignacion.unidad, "Turno borrado");
     delete detallesCambiosManuales[claveCambioTurno(empleado, fecha)];
     guardarYRegenerarManual();
 }
@@ -4506,7 +4680,12 @@ function abrirEditorCambioTurno(empleado, fecha) {
     nuevoTurnoIndividual.innerHTML = "";
 
     const reglaAsignacion = reglasPorEmpleado[empleado];
-    [...obtenerCatalogoTurnosEmpleado(reglaAsignacion).map((turno) => turno.codigo), "Descanso", "Libre"].forEach((turno) => {
+    [
+        ...obtenerCatalogoTurnosEmpleado(reglaAsignacion)
+            .filter((turno) => turnoCompatibleConProfesion(reglaAsignacion, turno.codigo))
+            .map((turno) => turno.codigo),
+        "Descanso"
+    ].forEach((turno) => {
         const opcion = document.createElement("option");
         opcion.value = turno;
         opcion.textContent = turno;
@@ -4768,6 +4947,14 @@ function guardarCambioTurnoIndividual() {
     const turnoAnterior = asignacion?.turnos[indiceFecha] || "";
     const unidadAnterior = asignacion?.unidadesPorDia?.[indiceFecha] || asignacion?.unidad || "";
 
+    if (asignacion && !turnoCompatibleConProfesion(asignacion.regla, nuevoTurnoIndividual.value)) {
+        const profesionExclusiva = PROFESION_POR_ROL_EXCLUSIVO[nuevoTurnoIndividual.value.toUpperCase()];
+        alert(profesionExclusiva
+            ? `${nuevoTurnoIndividual.value} es exclusivo de ${profesionExclusiva} y no se puede asignar a ${empleado} (${asignacion.regla.cargo || "Otros"}).`
+            : `${nuevoTurnoIndividual.value} no corresponde a la profesión de ${empleado} (${asignacion.regla.cargo || "Otros"}).`);
+        return;
+    }
+
     const unidadSeleccionada = unidadCambioTurno?.value.trim();
     if (obtenerReglasAplicables(asignacion?.regla).respetarPuesto.activa && asignacion) {
         const unidadDestino = unidadSeleccionada || asignacion.unidad;
@@ -4830,13 +5017,15 @@ function clasificarTurno(turno) {
 // Los turnos preferidos nunca incluyen códigos que no correspondan a la profesión; si no queda ninguno se busca uno válido.
 function obtenerTurnosPreferidos(regla) {
     const turnos = obtenerTurnosPreferidosBase(regla);
-    if (regla?.perfilProfesionActivo === false) return turnos;
+    if (regla?.perfilProfesionActivo === false) {
+        return turnos.filter((turno) => turnoCompatibleConProfesion(regla, turno));
+    }
     const validos = turnos.filter((turno) => turnoCompatibleConProfesion(regla, turno));
     if (validos.length) return validos;
     const perfil = obtenerPerfilProfesion(regla?.cargo);
     const alternativo = [...perfil.preferidos, ...obtenerCatalogoTurnosEmpleado(regla).map((turno) => turno.codigo)]
         .find((codigo) => codigo !== "Vacaciones" && turnoCompatibleConProfesion(regla, codigo));
-    return alternativo ? [alternativo] : turnos;
+    return alternativo ? [alternativo] : validos;
 }
 
 function obtenerTurnosPreferidosBase(regla) {
@@ -4908,7 +5097,9 @@ function normalizarTurnosParaUnidad(unidad, turnos) {
 }
 
 function turnoPermitidoParaEmpleado(unidad, regla, turno, turnoActual = "") {
-    if (["Descanso", "Libre", "Vacaciones"].includes(turno) || turno === turnoActual) return true;
+    if (["Descanso", "Libre", "Vacaciones"].includes(turno)) return true;
+    if (!turnoCompatibleConProfesion(regla, turno)) return false;
+    if (turno === turnoActual) return true;
     if (!turnoAsignableEnUnidad(unidad, turno)) return false;
     if (obtenerTurnosResponsabilidad(unidad, regla).includes(turno)) return true;
     if (diasPorRol.some((item) => item.codigo === turno && reglasPorEmpleado[item.empleado] === regla)) return true;
@@ -5121,6 +5312,7 @@ function mostrarTurnosIndividuales() {
     const diaSemana = (valor) => (new Date(`${valor}T00:00:00`).getDay() + 6) % 7;
     const tabla = document.createElement("table");
     tabla.className = "calendario-individual";
+    tabla.setAttribute("aria-label", `Calendario de turnos de ${empleado}`);
     tabla.innerHTML = `<thead><tr>${["Lun", "Mar", "Mi\u00e9", "Jue", "Vie", "S\u00e1b", "Dom"].map((dia) => `<th>${dia}</th>`).join("")}</tr></thead>`;
     const cuerpo = document.createElement("tbody");
     let fila = null;
@@ -5160,19 +5352,77 @@ function mostrarTurnosIndividuales() {
 
     const resumen = document.createElement("p");
     resumen.className = "resumen-grupo-turnos";
-    resumen.textContent = `${empleado} \u00b7 ${asignacion.unidad} \u00b7 ${diasTrabajados} d\u00edas trabajados \u00b7 ${(minutos / 60).toFixed(1)} h`;
+    const formatearFecha = (valor) => new Date(`${valor}T00:00:00`).toLocaleDateString("es-ES", {
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+    });
+    resumen.textContent = `${empleado} \u00b7 ${asignacion.unidad} \u00b7 ${formatearFecha(inicio)} - ${formatearFecha(fin)} \u00b7 ${diasTrabajados} d\u00edas trabajados \u00b7 ${(minutos / 60).toFixed(1)} h`;
     const contenedor = document.createElement("div");
     contenedor.className = "tabla-contenedor";
     contenedor.appendChild(tabla);
-    resultado.append(resumen, contenedor);
+    const calendarioImpresion = document.createElement("div");
+    calendarioImpresion.className = "calendario-impresion";
+    calendarioImpresion.setAttribute("aria-label", `Cuadro de turnos de ${empleado}`);
+    const cabeceraImpresion = document.createElement("div");
+    cabeceraImpresion.className = "cabecera-calendario-impresion";
+    const tituloImpresion = document.createElement("strong");
+    tituloImpresion.textContent = empleado;
+    const datosImpresion = document.createElement("span");
+    datosImpresion.textContent = `${asignacion.regla?.cargo || "Otros"} \u00b7 ${asignacion.unidad} \u00b7 ${formatearFecha(inicio)} - ${formatearFecha(fin)} \u00b7 ${diasTrabajados} d\u00edas trabajados \u00b7 ${(minutos / 60).toFixed(1)} h`;
+    cabeceraImpresion.append(tituloImpresion, datosImpresion);
+    calendarioImpresion.appendChild(cabeceraImpresion);
+    const columnasImpresion = Math.min(indices.length, Math.ceil(Math.sqrt(indices.length * (297 / 210))));
+    for (let inicioFila = 0; inicioFila < indices.length; inicioFila += columnasImpresion) {
+        const indicesFila = indices.slice(inicioFila, inicioFila + columnasImpresion);
+        const filaImpresion = document.createElement("div");
+        filaImpresion.className = "fila-calendario-impresion";
+        filaImpresion.style.gridTemplateColumns = `repeat(${indicesFila.length}, minmax(0, 1fr))`;
+        indicesFila.forEach((indice) => {
+            const fecha = fechasPeriodoActual[indice];
+            const turno = asignacion.turnos[indice];
+            const datos = catalogo.find((item) => item.codigo === turno);
+            const horario = horariosManualesTurnos[claveCambioTurno(empleado, fecha.valor)] || datos?.horario || "";
+            const celda = document.createElement("div");
+            celda.className = "celda-calendario-impresion";
+            const dia = document.createElement("small");
+            dia.textContent = fecha.valor.slice(8) + "/" + fecha.valor.slice(5, 7);
+            const codigo = document.createElement("strong");
+            codigo.textContent = turno;
+            celda.append(dia, codigo);
+            if (horario) {
+                const detalle = document.createElement("small");
+                detalle.textContent = horario;
+                celda.appendChild(detalle);
+            }
+            filaImpresion.appendChild(celda);
+        });
+        calendarioImpresion.appendChild(filaImpresion);
+    }
+    resultado.append(resumen, contenedor, calendarioImpresion);
 }
 
 function imprimirTurnosIndividuales() {
     mostrarTurnosIndividuales();
     if (!document.querySelector("#resultadoIndividual .calendario-individual")) return;
+
+    const boton = document.getElementById("botonImprimirIndividual");
+    const botonEstabaDeshabilitado = boton?.disabled ?? false;
+    const limpiarModoImpresion = () => {
+        document.body.classList.remove("imprimiendo-individual");
+        if (boton) boton.disabled = botonEstabaDeshabilitado;
+    };
+
     document.body.classList.add("imprimiendo-individual");
-    window.addEventListener("afterprint", () => document.body.classList.remove("imprimiendo-individual"), { once: true });
-    window.print();
+    if (boton) boton.disabled = true;
+    window.addEventListener("afterprint", limpiarModoImpresion, { once: true });
+    try {
+        window.print();
+    } catch (error) {
+        window.removeEventListener("afterprint", limpiarModoImpresion);
+        limpiarModoImpresion();
+        throw error;
+    }
 }
 
 document.getElementById("botonMostrarIndividual")?.addEventListener("click", mostrarTurnosIndividuales);
