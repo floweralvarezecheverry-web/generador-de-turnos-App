@@ -116,11 +116,12 @@
         <section class="panel">
             <div class="reglas-generales-cabecera">
                 <div>
-                    <h2>Reglas generales del generador</h2>
-                    <p>Estas reglas se aplican como configuración base. Puedes crear excepciones por tipo de contrato desde el selector.</p>
+                    <h2>Reglas generales</h2>
+                    <p>Define aquí los límites comunes del cuadrante. Las excepciones se configuran por tipo de contrato.</p>
                 </div>
                 <div class="selector-contrato-reglas">
-                    <label for="tipoContratoReglas">Configurar reglas para</label>
+                    <strong>Excepciones por contrato</strong>
+                    <label for="tipoContratoReglas">Tipo de contrato</label>
                     <select id="tipoContratoReglas">
                         <option value="Fijo">Fijo</option>
                         <option value="Fijo discontinuo">Fijo discontinuo</option>
@@ -136,7 +137,10 @@
                     <span id="estadoGuardadoReglas" class="estado-guardado-reglas" aria-live="polite"></span>
                 </div>
             </div>
-            <p>Pertenecen al funcionamiento del cuadrante y se configuran una vez. Se guardan automáticamente.</p>
+            <div class="reglas-bloque-intro">
+                <h3>Reglas base para todos los contratos</h3>
+                <p>Estas reglas se aplican a todo el personal salvo que exista una excepción para su tipo de contrato. Pulsa «Guardar cambios de reglas» para confirmar los valores.</p>
+            </div>
             <div class="tabla-contenedor">
                 <table class="tabla-reglas-generales">
                     <thead>
@@ -183,15 +187,16 @@
             </div>
         </section>
         <section class="panel">
-            <h2>Reglas de unidades y turnos</h2>
-            <div class="pestanas-reglas" role="tablist" aria-label="Reglas de unidades">
-                <button class="pestana-reglas active" type="button" role="tab" aria-selected="true" data-reglas-tab="turnos">Turnos asignables</button>
-                <button class="pestana-reglas" type="button" role="tab" aria-selected="false" data-reglas-tab="puestos">Cobertura: puestos y días por rol</button>
+            <h2>Configuración operativa</h2>
+            <p class="ayuda-regla">Organiza primero las unidades y sus turnos. Después define la cobertura y las reglas especiales de planificación.</p>
+            <div class="pestanas-reglas" role="tablist" aria-label="Configuración operativa">
+                <button class="pestana-reglas active" type="button" role="tab" aria-selected="true" data-reglas-tab="turnos">Unidades, turnos y roles</button>
+                <button class="pestana-reglas" type="button" role="tab" aria-selected="false" data-reglas-tab="puestos">Cobertura y planificación</button>
             </div>
             <div data-reglas-panel="puestos" hidden>
                 <section class="bloque-regla">
                     <h3>Puestos requeridos por unidad</h3>
-                    <p class="ayuda-regla">Indica cuántos empleados necesita cada unidad por día. El generador aplica estos puestos de lunes a domingo, respetando los descansos y límites de las reglas generales; usa empleados de la unidad o personas que puedan cumplir el rol, y asigna el descanso al personal sobrante. Deja el campo vacío para no limitar.</p>
+                    <p class="ayuda-regla">Indica cuántas personas necesita cada unidad por día. El generador respeta los descansos y límites generales; deja un campo vacío para no limitarlo.</p>
                     <div id="configuracionPuestos" class="configuracion-unidades-lista"></div>
                     <button id="guardarPuestosUnidades" class="boton boton-secundario" type="button">Guardar puestos requeridos</button>
                 </section>
@@ -216,7 +221,7 @@
                 </section>
                 <section class="bloque-regla">
                     <h3>Días por rol y empleado</h3>
-                <p class="ayuda-regla">Asigna cuántos días del periodo desempeñará un empleado un rol concreto. Si escribes un código nuevo (empieza por M o T), rellena nombre y horario y el rol se crea y queda disponible para otros empleados. Al actualizar el cuadro, se reflejarán esos días en su fila (respetando vacaciones).</p>
+                <p class="ayuda-regla">Asigna cuántos días del periodo desempeñará un empleado un rol ya configurado. Para crear un rol nuevo, utiliza una sola vez el formulario «Gestionar rol para una unidad» de la pestaña «Unidades, turnos y roles».</p>
                 <div class="dias-rol-form">
                     <div class="campo">
                         <label for="diasRolEmpleado">Empleado</label>
@@ -230,23 +235,6 @@
                     <div class="campo">
                         <label for="diasRolDias">Días</label>
                         <input id="diasRolDias" type="number" min="0" step="1" value="1">
-                    </div>
-                </div>
-                <div class="dias-rol-nuevo">
-                    <h4>Rol nuevo</h4>
-                    <p>Solo si el código del campo Rol no existe: indica su nombre y horario y pulsa «Cargar nuevo rol».</p>
-                    <div class="dias-rol-form">
-                        <div class="campo">
-                            <label for="diasRolNombre">Nombre</label>
-                            <input id="diasRolNombre" type="text" placeholder="Nombre del rol nuevo">
-                        </div>
-                        <div class="campo">
-                            <label for="diasRolHorario">Horario</label>
-                            <input id="diasRolHorario" type="text" placeholder="07:45 - 14:45">
-                        </div>
-                        <div class="campo campo-boton">
-                            <button id="cargarNuevoRolDias" class="boton boton-secundario" type="button">Cargar nuevo rol</button>
-                        </div>
                     </div>
                 </div>
                 <div class="dias-rol-acciones">
@@ -281,7 +269,7 @@
                 </div>
                 <div class="nuevo-rol-unidad">
                     <h3>Gestionar rol para una unidad</h3>
-                    <p>Usa códigos que empiecen por M para mañana o T para tarde. Para quitar un rol, indica la unidad y el código.</p>
+                    <p>Usa códigos que empiecen por cualquier letra. ENF.M y ENF-T son exclusivos de Enfermero; crea cada uno con su horario y asígnalo a la unidad correspondiente. Para quitar un rol, indica la unidad y el código.</p>
                     <div class="nuevo-rol-unidad-grid">
                         <div class="campo">
                             <label for="unidadNuevoRol">Unidad</label>
@@ -289,7 +277,7 @@
                         </div>
                         <div class="campo">
                             <label for="codigoNuevoRolUnidad">Código</label>
-                            <input id="codigoNuevoRolUnidad" type="text" maxlength="8" placeholder="M7 o T5" autocomplete="off">
+                            <input id="codigoNuevoRolUnidad" type="text" maxlength="8" placeholder="A7, M7 o T5" autocomplete="off">
                         </div>
                         <div class="campo">
                             <label for="horarioNuevoRolUnidad">Horario</label>
@@ -321,6 +309,75 @@
                 </button>
                 </div>
             </details>
+            <section class="nuevo-rol-unidad ingreso-usuarios" id="bloqueIngresoUsuarios">
+                <h3>Ingresar usuarios a unidades</h3>
+                <p>Crea la unidad y registra a cada usuario con su número de habitación, nombre completo y sexo.</p>
+                <div class="nuevo-rol-unidad-grid">
+                    <div class="campo">
+                        <label for="usuarioUnidad">Unidad</label>
+                        <select id="usuarioUnidad"></select>
+                    </div>
+                </div>
+                <div class="nuevo-rol-unidad-acciones acciones-izquierda">
+                    <button id="usuarioCrearUnidad" class="boton boton-primario" type="button">Crear unidad</button>
+                    <button id="usuarioIngresar" class="boton boton-secundario" type="button" aria-expanded="false" aria-controls="formUsuarioUnidad">Ingresar usuario</button>
+                </div>
+                <div id="formUsuarioUnidad" hidden>
+                    <div class="nuevo-rol-unidad-grid">
+                        <div class="campo">
+                            <label for="usuarioHabitacion">Número de habitación</label>
+                            <input id="usuarioHabitacion" type="text" maxlength="10" autocomplete="off">
+                        </div>
+                        <div class="campo">
+                            <label for="usuarioNombre">Nombre completo</label>
+                            <input id="usuarioNombre" type="text" maxlength="80" autocomplete="off">
+                        </div>
+                        <div class="campo">
+                            <label for="usuarioSexo">Sexo</label>
+                            <select id="usuarioSexo">
+                                <option value="">Selecciona</option>
+                                <option value="Mujer">Mujer</option>
+                                <option value="Hombre">Hombre</option>
+                                <option value="Otro">Otro</option>
+                            </select>
+                        </div>
+                        <div class="campo">
+                            <label for="usuarioRolManana">Rol de mañana</label>
+                            <select id="usuarioRolManana" data-turno-usuario="manana"></select>
+                        </div>
+                        <div class="campo">
+                            <label for="usuarioRolTarde">Rol de tarde</label>
+                            <select id="usuarioRolTarde" data-turno-usuario="tarde"></select>
+                        </div>
+                        <div class="campo">
+                            <label for="usuarioRolNoche">Rol de noche</label>
+                            <select id="usuarioRolNoche" data-turno-usuario="noche"></select>
+                        </div>
+                        <div class="campo campo-full cuidados-usuario">
+                            <label for="usuarioCuidados">Cuidados del paciente</label>
+                            <textarea id="usuarioCuidados" rows="3" maxlength="500" placeholder="Ej.: movilización cada 3 h, dieta blanda, ayuda en el aseo..."></textarea>
+                        </div>
+                    </div>
+                    <div class="nuevo-rol-unidad-acciones">
+                        <button id="usuarioGuardar" class="boton boton-primario" type="button">Guardar</button>
+                    </div>
+                </div>
+                <div class="cuadro-usuarios">
+                    <div class="buscador-usuarios">
+                        <span aria-hidden="true">🔍</span>
+                        <input id="buscarUsuarios" type="search" placeholder="Buscar por habitación, nombre, sexo o unidad" autocomplete="off" aria-label="Buscar usuarios">
+                    </div>
+                    <div id="listaUsuariosUnidad" class="lista-usuarios-unidad"></div>
+                </div>
+                <dialog id="fichaUsuarioUnidad" class="ventana-dias-rol ficha-usuario">
+                    <h3 id="fichaUsuarioTitulo">Ficha del usuario</h3>
+                    <dl id="fichaUsuarioDatos" class="ficha-usuario-datos"></dl>
+                    <label for="fichaUsuarioCuidados" class="etiqueta-cuidados">Cuidados del paciente</label>
+                    <textarea id="fichaUsuarioCuidados" rows="4" maxlength="500" placeholder="Sin cuidados asignados"></textarea>
+                    <button id="guardarCuidadosUsuario" class="boton boton-primario" type="button">Guardar cuidados</button>
+                    <button id="cerrarFichaUsuario" class="boton boton-secundario" type="button">Cerrar</button>
+                </dialog>
+            </section>
             <p class="nota-seccion">Las reglas particulares de cada empleado se editan desde su ficha, en Gestión de personal.</p>
             </div>
         </section>
@@ -344,12 +401,16 @@
                 </div>
             </div>
             <div id="filtroProfesionesCuadro" class="botones-profesiones filtro-profesiones-cuadro" role="group" aria-label="Mostrar cuadro por profesión"></div>
+            <div class="generar-unidad">
+                <div class="campo">
+                    <label for="unidadGenerarCuadro">Unidad</label>
+                    <select id="unidadGenerarCuadro"></select>
+                </div>
+                <button id="botonGenerarUnidad" class="boton boton-primario" type="button">Generar cuadro de la unidad</button>
+            </div>
             <div class="acciones-generacion">
                 <button id="botonGenerar" class="boton boton-primario" type="button">
-                    Generar turnos
-                </button>
-                <button id="botonGenerarPeriodo" class="boton boton-primario" type="button">
-                    Generar periodo
+                    Generar cuadrante de la profesión
                 </button>
                 <button id="botonActualizarCuadro" class="boton boton-secundario" type="button">
                     Actualizar cuadro
@@ -369,7 +430,7 @@
                 <p class="ayuda-regla">Modo manual: la generación automática queda oculta y el cuadro se trabaja a mano (pulsa o arrastra las celdas). Guarda versiones, imprime o descarga el cuadro (el informe de horas está en la pestaña «Informe»).</p>
                 <div class="aviso-modo-manual" role="note">
                     <strong>Funciones automáticas no aplicadas en este modo</strong>
-                    <span>No se muestran «Generar turnos», «Generar periodo» ni «Actualizar cuadro», y el cuadro no se recalcula automáticamente al editarlo. Las validaciones de los turnos siguen activas. Sí están disponibles cargar una base, limpiar, generar continuidad, guardar, recuperar, imprimir, descargar y consultar el informe.</span>
+                    <span>No se muestran «Generar cuadrante» ni «Actualizar cuadro», y el cuadro no se recalcula automáticamente al editarlo. Las validaciones de los turnos siguen activas. Sí están disponibles cargar una base, limpiar, generar continuidad, guardar, recuperar, imprimir, descargar y consultar el informe.</span>
                 </div>
                 <div class="barra-manual">
                     <input id="nombreCuadroGuardar" type="text" placeholder="Nombre del cuadro (opcional)" aria-label="Nombre del cuadro a guardar">
@@ -569,7 +630,7 @@
     <div id="modalCambioTurno" class="modal oculto" aria-hidden="true">
         <div class="modal-content modal-cambio-turno">
             <button id="cerrarModalCambioTurno" class="modal-close" type="button" aria-label="Cerrar">×</button>
-            <h3 id="tituloCambioTurno">Cambiar turno</h3>
+            <h3 id="tituloCambioTurno">Ficha de atención</h3>
             <p id="detalleCambioTurno" class="detalle-cambio-turno"></p>
 
             <div class="campo">
@@ -596,6 +657,12 @@
             <div class="campo">
                 <label for="ordenadoPorCambioTurno">Ordenado por</label>
                 <input type="text" id="ordenadoPorCambioTurno" placeholder="Nombre de quien ordena el cambio">
+            </div>
+
+            <div class="ficha-atencion">
+                <h4>Usuarios a atender</h4>
+                <p id="resumenFichaAtencion"></p>
+                <div id="listaFichaAtencion"></div>
             </div>
 
             <div class="sugerencias-cobertura">

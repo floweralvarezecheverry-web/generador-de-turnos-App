@@ -143,6 +143,26 @@ main {
     min-width: 0;
 }
 
+.reglas-bloque-intro {
+    margin: 20px 0 12px;
+    padding: 14px 16px;
+    border-left: 4px solid #2563eb;
+    border-radius: 8px;
+    background: #f8fbff;
+}
+
+.reglas-bloque-intro h3 {
+    margin: 0 0 4px;
+    color: #1e3a8a;
+    font-size: 1rem;
+}
+
+.reglas-bloque-intro p {
+    margin: 0;
+    color: #64748b;
+    font-size: 0.9rem;
+}
+
 .selector-contrato-reglas {
     flex: 0 0 min(330px, 100%);
     display: grid;
@@ -1943,11 +1963,15 @@ textarea {
 
     .ventana-carrusel {
         display: block;
+        overflow: visible;
+        scroll-snap-type: none;
     }
 
     .diapositiva-unidad {
         max-height: none;
         margin-bottom: 8px;
+        overflow: visible;
+        scroll-snap-align: none;
     }
 }
 
@@ -2234,10 +2258,20 @@ footer {
     }
 
     .bloque-turnos {
-        break-inside: avoid;
-        page-break-inside: avoid;
+        break-inside: auto;
+        page-break-inside: auto;
         border: 1px solid #cbd5e1;
         box-shadow: none;
+    }
+
+    .bloque-mes-cuadrante {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .diapositiva-unidad {
+        min-width: 0;
+        width: 100%;
     }
 
     .grupo-sin-datos {
@@ -2332,17 +2366,6 @@ footer {
 .dias-rol-form .campo-boton .boton {
     width: 100%;
     height: 100%;
-}
-
-.dias-rol-nuevo {
-    margin: 16px 0;
-    padding: 12px 16px;
-    border: 1px dashed #cbd5e1;
-    border-radius: 12px;
-}
-
-.dias-rol-nuevo h4 {
-    margin: 0 0 4px;
 }
 
 .dias-rol-acciones {
@@ -2867,6 +2890,23 @@ select:focus {
     padding: 0 18px;
 }
 
+.encabezado-impresion-cuadro {
+    margin-bottom: 16px;
+    padding: 12px 0;
+    border-bottom: 2px solid #334155;
+    color: #0f172a;
+}
+
+.encabezado-impresion-cuadro h1 {
+    margin: 0;
+    font-size: 1.35rem;
+}
+
+.encabezado-impresion-cuadro p {
+    margin: 4px 0 0;
+    color: #475569;
+}
+
 @media print {
     body.imprimiendo-vista-previa > :not(.vista-previa-impresion),
     body.imprimiendo-vista-previa #principal-cuadrante {
@@ -2889,4 +2929,211 @@ select:focus {
         margin: 0;
         padding: 0;
     }
+}
+
+.ingreso-usuarios .acciones-izquierda {
+    justify-content: flex-start;
+    margin-bottom: 12px;
+}
+
+.lista-usuarios-unidad {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lista-usuarios-unidad li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+@media (max-width: 720px) {
+    .ingreso-usuarios .nuevo-rol-unidad-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.cuadro-usuarios {
+    margin-top: 14px;
+    border: 2px solid #cbd5e1;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.buscador-usuarios {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-bottom: 1px solid #dbe3f0;
+}
+
+.buscador-usuarios input {
+    flex: 1;
+    padding: 6px 8px;
+}
+
+.cuadro-usuarios .lista-usuarios-unidad {
+    margin: 0;
+    padding: 8px 12px;
+    max-height: 280px;
+    overflow-y: auto;
+}
+
+.cuadro-usuarios h4 {
+    margin: 10px 0 4px;
+    font-size: 0.95rem;
+}
+
+.cuadro-usuarios .sin-usuarios {
+    color: #64748b;
+    font-size: 0.88rem;
+    margin: 6px 0;
+}
+
+.cuadro-usuarios .lista-usuarios-unidad div.fila-usuario {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.cuadro-usuarios .lista-usuarios-unidad div.fila-usuario {
+    flex-wrap: wrap;
+}
+
+.roles-atiende-usuario {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex-basis: 100%;
+}
+
+.roles-atiende-usuario label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.85rem;
+    color: #475569;
+}
+
+.nombre-usuario-enlace {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #1d4ed8;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ficha-usuario-datos {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    margin: 12px 0 16px;
+}
+
+.ficha-usuario-datos dt {
+    color: #64748b;
+    font-weight: 600;
+}
+
+.ficha-usuario-datos dd {
+    margin: 0;
+}
+
+.roles-atiende-usuario {
+    gap: 4px 12px;
+}
+
+.roles-atiende-usuario select {
+    width: 5.2rem;
+    padding: 2px 4px;
+    font-size: 0.85rem;
+}
+
+.cuidados-usuario {
+    grid-column: 1 / -1;
+}
+
+.cuidados-usuario textarea,
+#fichaUsuarioCuidados {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+
+.etiqueta-cuidados {
+    display: block;
+    margin-bottom: 4px;
+    color: #64748b;
+    font-weight: 600;
+}
+
+.modal-cambio-turno {
+    padding: 22px 18px 16px;
+}
+
+.modal-cambio-turno .campo {
+    margin-bottom: 8px;
+}
+
+.modal-cambio-turno .detalle-cambio-turno {
+    margin-bottom: 10px;
+}
+
+.modal-cambio-turno .sugerencias-cobertura {
+    margin-top: 12px;
+    padding-top: 10px;
+}
+
+.ficha-atencion {
+    margin-top: 12px;
+    padding: 10px;
+    border: 1px solid #dbe3f0;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.ficha-atencion h4 {
+    margin: 0 0 2px;
+}
+
+.ficha-atencion p {
+    margin: 0 0 6px;
+    color: #64748b;
+    font-size: 0.85rem;
+}
+
+.ficha-atencion #listaFichaAtencion {
+    display: grid;
+    gap: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.tarjeta-atencion {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border-left: 3px solid #2563eb;
+    background: #fff;
+    font-size: 0.88rem;
+}
+
+.generar-unidad {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 10px 0;
 }
