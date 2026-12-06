@@ -3328,6 +3328,23 @@ select:focus {
     margin: 10px 0;
 }
 
+.selectores-funciones-rol {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 360px;
+    margin-top: 10px;
+}
+
+.selectores-funciones-rol label {
+    font-weight: 600;
+}
+
+.selectores-funciones-rol select,
+#rolResponsabilidades {
+    min-width: 180px;
+}
+
 .form-regla-rol input[type="text"] {
     flex: 1 1 220px;
 }
@@ -3431,8 +3448,25 @@ select:focus {
 }
 
 .responsabilidades-rol ul {
+    list-style: none;
     margin: 4px 0 6px;
-    padding-left: 18px;
+    padding-left: 0;
+}
+
+.responsabilidades-rol li:not(.responsabilidad-vacia) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 5px 0;
+}
+
+.responsabilidades-rol li > span {
+    flex: 1;
+}
+
+.form-funcion-rol input[type="text"] {
+    flex: 1 1 240px;
 }
 
 .ventana-responsabilidades {

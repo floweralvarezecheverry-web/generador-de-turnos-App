@@ -189,7 +189,12 @@
             <section class="bloque-regla" id="bloqueReglasPorRol">
                 <h3>Reglas generales por rol y franja horaria</h3>
                 <p class="ayuda-regla">Crea reglas para un rol según el horario del día: mañana, tarde o ambas.</p>
+                <div class="selectores-funciones-rol">
+                    <label for="reglaRolProfesion">Profesión</label>
+                    <select id="reglaRolProfesion" aria-label="Profesión de las funciones sugeridas"></select>
+                </div>
                 <form id="formReglaRol" class="form-regla-rol" autocomplete="off">
+                    <label for="reglaRolCodigo">Rol / código</label>
                     <select id="reglaRolCodigo" aria-label="Rol"></select>
                     <select id="reglaRolFranja" aria-label="Franja horaria">
                         <option value="Mañana">Mañana</option>
@@ -203,6 +208,13 @@
                     <button type="button" class="boton boton-secundario" id="cancelarEdicionReglaRol" hidden>Cancelar</button>
                 </form>
                 <div id="responsabilidadesRolRegla" class="responsabilidades-rol" aria-live="polite"></div>
+                <form id="formFuncionRol" class="form-responsabilidad form-funcion-rol" autocomplete="off">
+                    <input type="text" id="textoFuncionRol" maxlength="160" placeholder="Nueva función para esta profesión y rol" aria-label="Nueva función">
+                    <label class="hora-nueva-responsabilidad">Inicio <input type="time" id="inicioFuncionRol" aria-label="Hora de inicio de la función"></label>
+                    <label class="hora-nueva-responsabilidad">Fin <input type="time" id="finFuncionRol" aria-label="Hora de fin de la función"></label>
+                    <button type="submit" class="boton boton-primario">Añadir función</button>
+                    <button id="cancelarEdicionFuncionRol" type="button" class="boton boton-secundario" hidden>Cancelar</button>
+                </form>
                 <ul id="listaReglasRol" class="lista-reglas-rol"></ul>
             </section>
         </section>
@@ -577,7 +589,7 @@
             <div class="tabs" role="tablist" aria-label="Ficha del empleado">
                 <button class="tab active" type="button" data-tab="contratacion">Contratación</button>
                 <button class="tab" type="button" data-tab="reglas">Roles</button>
-                <button class="tab" type="button" data-tab="responsabilidades">Responsabilidades</button>
+                <button class="tab" type="button" data-tab="responsabilidades">Funciones por rol</button>
             </div>
 
             <div id="tab-contratacion" class="tab-panel active">
@@ -678,9 +690,13 @@
                         <option value="Otros">Otros</option>
                     </select>
                 </div>
-                <button id="abrirListadoResponsabilidades" type="button" class="boton boton-secundario boton-actividad">Ver listado de responsabilidades</button>
+                <div class="campo">
+                    <label for="rolResponsabilidades">Rol / código de turno</label>
+                    <select id="rolResponsabilidades" aria-label="Rol o código de turno"></select>
+                </div>
+                <button id="abrirListadoResponsabilidades" type="button" class="boton boton-secundario boton-actividad">Ver listado de funciones</button>
                 <dialog id="dialogoResponsabilidades" class="ventana-dias-rol ventana-responsabilidades">
-                    <h3>Responsabilidades creadas</h3>
+                    <h3>Funciones creadas</h3>
                     <div class="subpestanas-responsabilidades" role="tablist">
                         <button type="button" class="subpestana-dlg active" data-dlg="habilitar">Habilitar</button>
                         <button type="button" class="subpestana-dlg" data-dlg="eliminar">Eliminar</button>
@@ -697,20 +713,21 @@
                 </div>
                 <div id="subresp-listado">
                 <form id="formResponsabilidad" class="form-responsabilidad" autocomplete="off">
-                    <input type="text" id="nuevaResponsabilidad" placeholder="Nueva responsabilidad sugerida" aria-label="Nueva responsabilidad">
+                    <input type="text" id="nuevaResponsabilidad" placeholder="Nueva función para este rol" aria-label="Nueva función">
                     <label class="hora-nueva-responsabilidad">Inicio <input type="time" id="nuevaResponsabilidadInicio" aria-label="Hora de inicio"></label>
                     <label class="hora-nueva-responsabilidad">Fin <input type="time" id="nuevaResponsabilidadFin" aria-label="Hora de fin"></label>
                     <button type="submit" class="boton boton-primario">Registrar</button>
+                    <button id="cancelarEdicionResponsabilidad" type="button" class="boton boton-secundario" hidden>Cancelar</button>
                 </form>
                 <ul id="listaResponsabilidadesEditable" class="lista-responsabilidades"></ul>
-                <button id="quitarResponsabilidades" type="button" class="boton boton-peligro boton-actividad">Quitar responsabilidades</button>
+                <button id="quitarResponsabilidades" type="button" class="boton boton-peligro boton-actividad">Quitar funciones de este rol</button>
                 </div>
                 <div id="subresp-gestionar" hidden>
-                    <p class="ayuda-regla">Marca las responsabilidades que quieras eliminar o deshabilitar. Las deshabilitadas se conservan pero no se sugieren ni se imprimen.</p>
+                    <p class="ayuda-regla">Marca las funciones que quieras eliminar o deshabilitar. Las deshabilitadas se conservan pero no se sugieren ni se imprimen.</p>
                     <ul id="listaResponsabilidadesGestion" class="lista-responsabilidades"></ul>
                     <div class="acciones-responsabilidad">
                         <button id="deshabilitarSeleccionadas" type="button" class="boton boton-secundario boton-actividad">Deshabilitar / habilitar</button>
-                        <button id="eliminarSeleccionadas" type="button" class="boton boton-peligro boton-actividad">Eliminar seleccionadas</button>
+                        <button id="eliminarSeleccionadas" type="button" class="boton boton-peligro boton-actividad">Eliminar funciones seleccionadas</button>
                     </div>
                 </div>
             </div>
@@ -729,7 +746,7 @@
     <div id="modalCambioTurno" class="modal oculto" aria-hidden="true">
         <div class="modal-content modal-cambio-turno">
             <button id="cerrarModalCambioTurno" class="modal-close" type="button" aria-label="Cerrar">×</button>
-            <h3 id="tituloCambioTurno">Ficha de atención</h3>
+            <h3 id="tituloCambioTurno">Ficha de turno</h3>
             <p id="detalleCambioTurno" class="detalle-cambio-turno"></p>
 
             <div class="fila-cambio-turno">
@@ -762,7 +779,7 @@
                 <p id="resumenFichaAtencion"></p>
                 <div id="listaFichaAtencion"></div>
                 <div class="responsabilidades-ficha">
-                    <h5 id="tituloResponsabilidadesFicha">Responsabilidades sugeridas para el perfil profesional</h5>
+                    <h5 id="tituloResponsabilidadesFicha">Funciones sugeridas para el rol</h5>
                     <ul id="listaResponsabilidadesFicha"></ul>
                 </div>
             </div>

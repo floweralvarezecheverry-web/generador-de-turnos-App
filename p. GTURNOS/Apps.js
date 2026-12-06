@@ -290,14 +290,7 @@ cargarRolesBaseEliminados().forEach((codigo) => {
     const indice = catalogoTurnos.findIndex((turno) => turno.codigo === codigo);
     if (indice >= 0 && !CODIGOS_ROL_PROTEGIDOS.includes(codigo)) catalogoTurnos.splice(indice, 1);
 });
-const RESPONSABILIDADES_POR_CARGO = {
-    Coordinador: ["Organizar la actividad del equipo", "Supervisar cobertura y unidades", "Resolver incidencias operativas"],
-    Auxiliar: ["Apoyar la atención y las tareas asignadas", "Preparar materiales y espacios", "Informar de incidencias al responsable"],
-    Limpieza: ["Mantener la higiene de espacios y materiales", "Reponer productos de limpieza", "Comunicar incidencias de mantenimiento"],
-    Enfermero: ["Realizar cuidados y seguimiento sanitario", "Registrar la atención prestada", "Comunicar cambios clínicos"],
-    Médico: ["Valorar y planificar la atención médica", "Registrar diagnósticos e indicaciones", "Coordinar decisiones clínicas"],
-    Otros: ["Definir responsabilidades específicas del puesto", "Cumplir las tareas asignadas", "Comunicar incidencias al responsable"]
-};
+const CARGOS_PROFESIONALES = ["Coordinador", "Auxiliar", "Limpieza", "Enfermero", "Médico", "Otros"];
 const GRUPOS_TURNO_PERFIL = {
     manana: (codigo) => /^(M|CD|RF)/.test(codigo),
     tarde: (codigo) => /^T/.test(codigo),
@@ -600,7 +593,15 @@ document.getElementById("botonGenerarProfesion")?.addEventListener("click", gene
 document.getElementById("botonPerfilEmpleado")?.addEventListener("click", aplicarPerfilAlEmpleadoActivo);
 
 if (cargoEmpleadoModal) {
-    cargoEmpleadoModal.addEventListener("change", () => mostrarResponsabilidadesCargo(cargoEmpleadoModal.value));
+    cargoEmpleadoModal.addEventListener("change", () => {
+        mostrarResponsabilidadesCargo(cargoEmpleadoModal.value);
+        const selectorCargo = document.getElementById("cargoResponsabilidades");
+        if (selectorCargo) {
+            selectorCargo.value = cargoEmpleadoModal.value;
+            actualizarSelectorRolesResponsabilidades(true);
+            refrescarResponsabilidades();
+        }
+    });
 }
 
 if (ordenEmpleados) {
@@ -702,8 +703,10 @@ function cambiarPestanaEmpleado(nombrePestana) {
     });
 
     if (nombrePestana === "responsabilidades") {
+        cancelarEdicionFuncionResponsabilidad();
         const selectorCargo = document.getElementById("cargoResponsabilidades");
         if (selectorCargo && cargoEmpleadoModal) selectorCargo.value = cargoEmpleadoModal.value;
+        actualizarSelectorRolesResponsabilidades(true);
         renderizarResponsabilidadesEditables();
         renderizarGestionResponsabilidades();
     }
@@ -1461,7 +1464,7 @@ function renderizarCoberturaProfesiones() {
         const titulo = document.createElement("legend");
         titulo.textContent = unidad;
         bloque.appendChild(titulo);
-        Object.keys(RESPONSABILIDADES_POR_CARGO).forEach((cargo) => {
+        CARGOS_PROFESIONALES.forEach((cargo) => {
             const label = document.createElement("label");
             label.className = "cobertura-profesion-opcion";
             const input = document.createElement("input");
@@ -2411,89 +2414,158 @@ function calcularMaxTurnos(porcentaje) {
     return Math.max(1, Math.round((porcentaje / 100) * 7));
 }
 
-const STORAGE_RESPONSABILIDADES_KEY = "responsabilidadesPorCargoTurnos";
-
-function obtenerResponsabilidadesCargo(cargo) {
-    try {
-        const guardadas = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_KEY) || "{}");
-        if (Array.isArray(guardadas[cargo])) return guardadas[cargo];
-    } catch (error) {
-        console.error("No se pudieron cargar las responsabilidades", error);
+const STORAGE_FUNCIONES_ROL_KEY = "funcionesPorProfesionYRol";
+const STORAGE_FUNCIONES_ROL_OFF_KEY = "funcionesPorProfesionYRolDeshabilitadas";
+const STORAGE_HORARIO_FUNCIONES_ROL_KEY = "horarioFuncionesPorProfesionYRol";
+const FUNCIONES_POR_PROFESION_BASE = {
+    Auxiliar: {
+        M1: ["LEVANTAR"],
+        T1: ["ACOSTAR"]
     }
-    return [...(RESPONSABILIDADES_POR_CARGO[cargo] || RESPONSABILIDADES_POR_CARGO.Otros)];
-}
+};
 
-const STORAGE_RESPONSABILIDADES_OFF_KEY = "responsabilidadesDeshabilitadasTurnos";
-
-function leerResponsabilidadesDeshabilitadas() {
+function leerFuncionesPorProfesion() {
     try {
-        const datos = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_OFF_KEY) || "{}");
-        return datos && typeof datos === "object" ? datos : {};
+        const guardadas = localStorage.getItem(STORAGE_FUNCIONES_ROL_KEY);
+        if (guardadas === null) {
+            const iniciales = JSON.parse(JSON.stringify(FUNCIONES_POR_PROFESION_BASE));
+            localStorage.setItem(STORAGE_FUNCIONES_ROL_KEY, JSON.stringify(iniciales));
+            return iniciales;
+        }
+        const datos = JSON.parse(guardadas);
+        return datos && typeof datos === "object" && !Array.isArray(datos) ? datos : {};
     } catch (error) {
+        console.error("No se pudieron cargar las funciones por profesión y rol", error);
         return {};
     }
 }
 
-function responsabilidadDeshabilitada(cargo, texto) {
-    return Boolean(leerResponsabilidadesDeshabilitadas()[`${cargo}|${texto}`]);
+function obtenerRolesDeProfesion(cargo) {
+    const catalogo = [...catalogoTurnos, ...rolesPersonalizadosGuardados];
+    const codigos = catalogo
+        .map((turno) => turno.codigo)
+        .filter((codigo) => codigo && !["Descanso", "Vacaciones", "Libre"].includes(codigo) &&
+            turnoCompatibleConProfesion({ cargo }, codigo));
+    const guardados = Object.keys(leerFuncionesPorProfesion()[cargo] || {});
+    return [...new Set([...codigos, ...guardados])];
 }
 
-function establecerResponsabilidadDeshabilitada(cargo, texto, valor) {
+function obtenerResponsabilidadesCargo(cargo, rol) {
+    const funciones = leerFuncionesPorProfesion()[cargo]?.[rol];
+    return Array.isArray(funciones) ? funciones.filter((texto) => typeof texto === "string") : [];
+}
+
+const STORAGE_RESPONSABILIDADES_OFF_KEY = STORAGE_FUNCIONES_ROL_OFF_KEY;
+
+function leerResponsabilidadesDeshabilitadas() {
+    try {
+        const datos = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_OFF_KEY) || "{}");
+        return datos && typeof datos === "object" && !Array.isArray(datos) ? datos : {};
+    } catch (error) {
+        console.error("No se pudieron cargar los estados de las funciones", error);
+        return {};
+    }
+}
+
+function claveFuncionRol(cargo, rol, texto) {
+    return `${cargo}|${rol}|${texto}`;
+}
+
+function responsabilidadDeshabilitada(cargo, rol, texto) {
+    return Boolean(leerResponsabilidadesDeshabilitadas()[claveFuncionRol(cargo, rol, texto)]);
+}
+
+function establecerResponsabilidadDeshabilitada(cargo, rol, texto, valor) {
     const todas = leerResponsabilidadesDeshabilitadas();
-    if (valor) todas[`${cargo}|${texto}`] = true;
-    else delete todas[`${cargo}|${texto}`];
+    const clave = claveFuncionRol(cargo, rol, texto);
+    if (valor) todas[clave] = true;
+    else delete todas[clave];
     localStorage.setItem(STORAGE_RESPONSABILIDADES_OFF_KEY, JSON.stringify(todas));
 }
 
-function obtenerResponsabilidadesActivas(cargo) {
-    return obtenerResponsabilidadesCargo(cargo).filter((texto) => !responsabilidadDeshabilitada(cargo, texto));
+function obtenerResponsabilidadesActivas(cargo, rol) {
+    return obtenerResponsabilidadesCargo(cargo, rol).filter((texto) => !responsabilidadDeshabilitada(cargo, rol, texto));
 }
 
-function guardarResponsabilidadesCargo(cargo, lista) {
-    let guardadas = {};
-    try {
-        guardadas = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_KEY) || "{}");
-    } catch (error) {
-        guardadas = {};
-    }
-    guardadas[cargo] = lista;
-    localStorage.setItem(STORAGE_RESPONSABILIDADES_KEY, JSON.stringify(guardadas));
+function guardarResponsabilidadesCargo(cargo, rol, lista) {
+    const guardadas = leerFuncionesPorProfesion();
+    guardadas[cargo] ||= {};
+    guardadas[cargo][rol] = lista;
+    localStorage.setItem(STORAGE_FUNCIONES_ROL_KEY, JSON.stringify(guardadas));
+}
+
+function corregirFuncionProfesional(cargo, rol, texto, nuevoTexto) {
+    const actuales = obtenerResponsabilidadesCargo(cargo, rol);
+    if (!actuales.includes(texto) || actuales.some((actual) =>
+        actual !== texto && actual.toLocaleLowerCase("es-ES") === nuevoTexto.toLocaleLowerCase("es-ES")
+    )) return false;
+    const indice = actuales.indexOf(texto);
+    actuales[indice] = nuevoTexto;
+    guardarResponsabilidadesCargo(cargo, rol, actuales);
+    const horario = obtenerHorarioResponsabilidad(cargo, rol, texto);
+    guardarHorarioResponsabilidad(cargo, rol, texto, null);
+    if (horario.inicio || horario.fin) guardarHorarioResponsabilidad(cargo, rol, nuevoTexto, horario);
+    const deshabilitada = responsabilidadDeshabilitada(cargo, rol, texto);
+    establecerResponsabilidadDeshabilitada(cargo, rol, texto, false);
+    if (deshabilitada) establecerResponsabilidadDeshabilitada(cargo, rol, nuevoTexto, true);
+    return true;
+}
+
+function eliminarFuncionProfesional(cargo, rol, texto) {
+    const actuales = obtenerResponsabilidadesCargo(cargo, rol);
+    const restantes = actuales.filter((actual) => actual !== texto);
+    if (restantes.length === actuales.length) return false;
+    guardarResponsabilidadesCargo(cargo, rol, restantes);
+    guardarHorarioResponsabilidad(cargo, rol, texto, null);
+    establecerResponsabilidadDeshabilitada(cargo, rol, texto, false);
+    return true;
 }
 
 function mostrarResponsabilidadesCargo(cargo) {
     if (!responsabilidadesCargo) return;
     responsabilidadesCargo.innerHTML = "";
-    const responsabilidades = obtenerResponsabilidadesActivas(cargo);
+    const regla = reglasPorEmpleado[empleadoActivo?.nombre] || {};
+    const roles = obtenerRolesDeProfesion(cargo || "Otros");
+    const rolPreferido = [regla.turnoPreferido, ...(regla.turnosPreferidos || [])].find((codigo) => roles.includes(codigo)) || roles[0];
+    const responsabilidades = rolPreferido ? obtenerResponsabilidadesActivas(cargo || "Otros", rolPreferido) : [];
     const titulo = document.createElement("small");
-    titulo.textContent = `Responsabilidades sugeridas para ${cargo || "Otros"}`;
+    titulo.textContent = `Funciones sugeridas para ${cargo || "Otros"}${rolPreferido ? ` · ${rolPreferido}` : ""}`;
     responsabilidadesCargo.appendChild(titulo);
     const lista = document.createElement("ul");
     responsabilidades.forEach((responsabilidad) => {
         const item = document.createElement("li");
-        item.textContent = responsabilidad + textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo, responsabilidad));
+        item.textContent = responsabilidad + textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo || "Otros", rolPreferido, responsabilidad));
         lista.appendChild(item);
     });
+    if (!responsabilidades.length) {
+        const vacio = document.createElement("li");
+        vacio.textContent = "Sin funciones definidas para este rol.";
+        lista.appendChild(vacio);
+    }
     responsabilidadesCargo.appendChild(lista);
 }
 
-const STORAGE_HORARIO_RESPONSABILIDADES_KEY = "horarioResponsabilidadesTurnos";
+const STORAGE_HORARIO_RESPONSABILIDADES_KEY = STORAGE_HORARIO_FUNCIONES_ROL_KEY;
 
 function leerHorariosResponsabilidades() {
     try {
-        return JSON.parse(localStorage.getItem(STORAGE_HORARIO_RESPONSABILIDADES_KEY) || "{}");
+        const datos = JSON.parse(localStorage.getItem(STORAGE_HORARIO_RESPONSABILIDADES_KEY) || "{}");
+        return datos && typeof datos === "object" && !Array.isArray(datos) ? datos : {};
     } catch (error) {
+        console.error("No se pudieron cargar los horarios de las funciones", error);
         return {};
     }
 }
 
-function obtenerHorarioResponsabilidad(cargo, texto) {
-    return leerHorariosResponsabilidades()[`${cargo}|${texto}`] || {};
+function obtenerHorarioResponsabilidad(cargo, rol, texto) {
+    return leerHorariosResponsabilidades()[claveFuncionRol(cargo, rol, texto)] || {};
 }
 
-function guardarHorarioResponsabilidad(cargo, texto, datos) {
+function guardarHorarioResponsabilidad(cargo, rol, texto, datos) {
     const todos = leerHorariosResponsabilidades();
-    if (datos && (datos.inicio || datos.fin)) todos[`${cargo}|${texto}`] = datos;
-    else delete todos[`${cargo}|${texto}`];
+    const clave = claveFuncionRol(cargo, rol, texto);
+    if (datos && (datos.inicio || datos.fin)) todos[clave] = datos;
+    else delete todos[clave];
     localStorage.setItem(STORAGE_HORARIO_RESPONSABILIDADES_KEY, JSON.stringify(todos));
 }
 
@@ -2504,9 +2576,10 @@ function textoHorarioResponsabilidad(datos) {
 
 function renderizarGestionResponsabilidades() {
     const selector = document.getElementById("cargoResponsabilidades");
+    const selectorRol = document.getElementById("rolResponsabilidades");
     const contenedor = document.getElementById("listaResponsabilidadesGestion");
     const botones = document.getElementById("botonesProfesionResponsabilidades");
-    if (!selector) return;
+    if (!selector || !selectorRol) return;
     const cargo = selector.value;
     botones?.querySelectorAll("button").forEach((boton) => {
         const activo = boton.dataset.cargo === cargo;
@@ -2515,11 +2588,12 @@ function renderizarGestionResponsabilidades() {
     });
     if (!contenedor) return;
     contenedor.innerHTML = "";
-    const todas = obtenerResponsabilidadesCargo(cargo);
+    const rol = selectorRol.value;
+    const todas = obtenerResponsabilidadesCargo(cargo, rol);
     if (!todas.length) {
         const vacio = document.createElement("li");
         vacio.className = "responsabilidad-vacia";
-        vacio.textContent = "Sin responsabilidades.";
+        vacio.textContent = "Sin funciones para este rol.";
         contenedor.appendChild(vacio);
     }
     todas.forEach((texto) => {
@@ -2528,7 +2602,7 @@ function renderizarGestionResponsabilidades() {
         const check = document.createElement("input");
         check.type = "checkbox";
         check.value = texto;
-        const apagada = responsabilidadDeshabilitada(cargo, texto);
+        const apagada = responsabilidadDeshabilitada(cargo, rol, texto);
         label.append(check, ` ${texto}${apagada ? " (deshabilitada)" : ""}`);
         item.classList.toggle("responsabilidad-deshabilitada", apagada);
         item.appendChild(label);
@@ -2540,13 +2614,30 @@ function refrescarResponsabilidades() {
     renderizarResponsabilidadesEditables();
     renderizarGestionResponsabilidades();
     const cargo = document.getElementById("cargoResponsabilidades")?.value;
-    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo || "Otros");
+}
+
+function actualizarSelectorRolesResponsabilidades(seleccionarPrimero = false) {
+    const selectorCargo = document.getElementById("cargoResponsabilidades");
+    const selectorRol = document.getElementById("rolResponsabilidades");
+    if (!selectorCargo || !selectorRol) return;
+    const seleccionado = seleccionarPrimero ? "" : selectorRol.value;
+    const roles = obtenerRolesDeProfesion(selectorCargo.value);
+    selectorRol.replaceChildren();
+    roles.forEach((codigo) => {
+        const opcion = document.createElement("option");
+        opcion.value = codigo;
+        opcion.textContent = codigo;
+        selectorRol.appendChild(opcion);
+    });
+    if (roles.includes(seleccionado)) selectorRol.value = seleccionado;
 }
 
 function iniciarGestionResponsabilidades() {
     const selector = document.getElementById("cargoResponsabilidades");
+    const selectorRol = document.getElementById("rolResponsabilidades");
     const botones = document.getElementById("botonesProfesionResponsabilidades");
-    if (!selector || !botones) return;
+    if (!selector || !selectorRol || !botones) return;
     [...selector.options].forEach((opcion) => {
         const boton = document.createElement("button");
         boton.type = "button";
@@ -2559,7 +2650,12 @@ function iniciarGestionResponsabilidades() {
         });
         botones.appendChild(boton);
     });
-    selector.addEventListener("change", renderizarGestionResponsabilidades);
+    actualizarSelectorRolesResponsabilidades(true);
+    selector.addEventListener("change", () => {
+        actualizarSelectorRolesResponsabilidades(true);
+        refrescarResponsabilidades();
+    });
+    selectorRol.addEventListener("change", refrescarResponsabilidades);
     document.querySelectorAll(".subpestana-resp").forEach((pestana) => {
         pestana.addEventListener("click", () => {
             document.querySelectorAll(".subpestana-resp").forEach((p) => p.classList.toggle("active", p === pestana));
@@ -2571,50 +2667,73 @@ function iniciarGestionResponsabilidades() {
     const seleccionadas = () => [...document.querySelectorAll("#listaResponsabilidadesGestion input:checked")].map((c) => c.value);
     document.getElementById("deshabilitarSeleccionadas")?.addEventListener("click", () => {
         const cargo = selector.value;
+        const rol = selectorRol.value;
         const marcadas = seleccionadas();
-        if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
-        marcadas.forEach((texto) => establecerResponsabilidadDeshabilitada(cargo, texto, !responsabilidadDeshabilitada(cargo, texto)));
+        if (!marcadas.length) return alert("Marca al menos una función.");
+        marcadas.forEach((texto) => establecerResponsabilidadDeshabilitada(cargo, rol, texto, !responsabilidadDeshabilitada(cargo, rol, texto)));
         refrescarResponsabilidades();
     });
     document.getElementById("eliminarSeleccionadas")?.addEventListener("click", () => {
         const cargo = selector.value;
+        const rol = selectorRol.value;
         const marcadas = seleccionadas();
-        if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
-        if (!confirm(`¿Eliminar ${marcadas.length} responsabilidad(es) de ${cargo}?`)) return;
+        if (!marcadas.length) return alert("Marca al menos una función.");
+        if (!confirm(`¿Eliminar ${marcadas.length} función(es) de ${cargo} · ${rol}?`)) return;
         marcadas.forEach((texto) => {
-            guardarHorarioResponsabilidad(cargo, texto, null);
-            establecerResponsabilidadDeshabilitada(cargo, texto, false);
+            guardarHorarioResponsabilidad(cargo, rol, texto, null);
+            establecerResponsabilidadDeshabilitada(cargo, rol, texto, false);
         });
-        guardarResponsabilidadesCargo(cargo, obtenerResponsabilidadesCargo(cargo).filter((texto) => !marcadas.includes(texto)));
+        guardarResponsabilidadesCargo(cargo, rol, obtenerResponsabilidadesCargo(cargo, rol).filter((texto) => !marcadas.includes(texto)));
         refrescarResponsabilidades();
     });
 }
 
 function renderizarResponsabilidadesEditables() {
     const selector = document.getElementById("cargoResponsabilidades");
+    const selectorRol = document.getElementById("rolResponsabilidades");
     const contenedor = document.getElementById("listaResponsabilidadesEditable");
-    if (!selector || !contenedor) return;
+    if (!selector || !selectorRol || !contenedor) return;
     const cargo = selector.value;
-    const responsabilidades = obtenerResponsabilidadesCargo(cargo);
+    const rol = selectorRol.value;
+    const responsabilidades = obtenerResponsabilidadesCargo(cargo, rol);
     contenedor.innerHTML = "";
     if (!responsabilidades.length) {
         const vacio = document.createElement("li");
         vacio.className = "responsabilidad-vacia";
-        vacio.textContent = "Sin responsabilidades. Añade la primera.";
+        vacio.textContent = rol ? "Sin funciones. Añade la primera." : "No hay roles configurados para esta profesión.";
         contenedor.appendChild(vacio);
     }
-    responsabilidades.forEach((texto, indice) => {
+    responsabilidades.forEach((texto) => {
         const item = document.createElement("li");
         const span = document.createElement("span");
-        const apagada = responsabilidadDeshabilitada(cargo, texto);
+        const apagada = responsabilidadDeshabilitada(cargo, rol, texto);
         span.textContent = apagada ? `${texto} (deshabilitada)` : texto;
         item.classList.toggle("responsabilidad-deshabilitada", apagada);
+        const corregir = document.createElement("button");
+        corregir.type = "button";
+        corregir.className = "boton boton-secundario";
+        corregir.textContent = "Corregir";
+        corregir.setAttribute("aria-label", `Corregir función: ${texto}`);
+        corregir.addEventListener("click", () => {
+            const entrada = document.getElementById("nuevaResponsabilidad");
+            const inicio = document.getElementById("nuevaResponsabilidadInicio");
+            const fin = document.getElementById("nuevaResponsabilidadFin");
+            if (!entrada || !inicio || !fin) return;
+            const horario = obtenerHorarioResponsabilidad(cargo, rol, texto);
+            funcionResponsabilidadEnEdicion = { cargo, rol, texto };
+            entrada.value = texto;
+            inicio.value = horario.inicio || "";
+            fin.value = horario.fin || "";
+            formularioResponsabilidadBoton().textContent = "Guardar cambios";
+            document.getElementById("cancelarEdicionResponsabilidad").hidden = false;
+            entrada.focus();
+        });
         const eliminar = document.createElement("button");
         eliminar.type = "button";
         eliminar.className = "boton boton-peligro";
         eliminar.textContent = "Eliminar";
-        eliminar.setAttribute("aria-label", `Eliminar responsabilidad: ${texto}`);
-        const horario = obtenerHorarioResponsabilidad(cargo, texto);
+        eliminar.setAttribute("aria-label", `Eliminar función: ${texto}`);
+        const horario = obtenerHorarioResponsabilidad(cargo, rol, texto);
         const horas = document.createElement("div");
         horas.className = "horas-responsabilidad";
         [["inicio", "Inicio"], ["fin", "Fin"]].forEach(([clave, etiqueta]) => {
@@ -2625,70 +2744,98 @@ function renderizarResponsabilidadesEditables() {
             entrada.value = horario[clave] || "";
             entrada.setAttribute("aria-label", `Hora de ${etiqueta.toLowerCase()} sugerida: ${texto}`);
             entrada.addEventListener("change", () => {
-                guardarHorarioResponsabilidad(cargo, texto, { ...obtenerHorarioResponsabilidad(cargo, texto), [clave]: entrada.value });
+                guardarHorarioResponsabilidad(cargo, rol, texto, { ...obtenerHorarioResponsabilidad(cargo, rol, texto), [clave]: entrada.value });
                 mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
             });
             label.appendChild(entrada);
             horas.appendChild(label);
         });
         eliminar.addEventListener("click", () => {
-            guardarHorarioResponsabilidad(cargo, texto, null);
-            establecerResponsabilidadDeshabilitada(cargo, texto, false);
-            const actuales = obtenerResponsabilidadesCargo(cargo);
-            actuales.splice(indice, 1);
-            guardarResponsabilidadesCargo(cargo, actuales);
-            renderizarResponsabilidadesEditables();
+            if (funcionResponsabilidadEnEdicion?.cargo === cargo && funcionResponsabilidadEnEdicion.rol === rol &&
+                funcionResponsabilidadEnEdicion.texto === texto) cancelarEdicionFuncionResponsabilidad();
+            eliminarFuncionProfesional(cargo, rol, texto);
+            refrescarResponsabilidades();
             mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
         });
         const acciones = document.createElement("div");
         acciones.className = "acciones-responsabilidad";
-        acciones.append(inicio, fin, eliminar);
+        acciones.append(corregir, eliminar);
         item.append(span, horas, acciones);
         contenedor.appendChild(item);
     });
 }
 
+let funcionResponsabilidadEnEdicion = null;
+
+function formularioResponsabilidadBoton() {
+    return document.querySelector("#formResponsabilidad button[type='submit']");
+}
+
+function cancelarEdicionFuncionResponsabilidad() {
+    funcionResponsabilidadEnEdicion = null;
+    ["nuevaResponsabilidad", "nuevaResponsabilidadInicio", "nuevaResponsabilidadFin"].forEach((id) => {
+        const campo = document.getElementById(id);
+        if (campo) campo.value = "";
+    });
+    const boton = formularioResponsabilidadBoton();
+    if (boton) boton.textContent = "Registrar";
+    const cancelar = document.getElementById("cancelarEdicionResponsabilidad");
+    if (cancelar) cancelar.hidden = true;
+}
+
 function iniciarPestanaResponsabilidades() {
     const selector = document.getElementById("cargoResponsabilidades");
+    const selectorRol = document.getElementById("rolResponsabilidades");
     const formulario = document.getElementById("formResponsabilidad");
     const entrada = document.getElementById("nuevaResponsabilidad");
-    if (!selector || !formulario || !entrada) return;
-    selector.addEventListener("change", renderizarResponsabilidadesEditables);
+    if (!selector || !selectorRol || !formulario || !entrada) return;
+    selector.addEventListener("change", cancelarEdicionFuncionResponsabilidad);
+    selectorRol.addEventListener("change", cancelarEdicionFuncionResponsabilidad);
+    document.getElementById("cancelarEdicionResponsabilidad")?.addEventListener("click", cancelarEdicionFuncionResponsabilidad);
     formulario.addEventListener("submit", (evento) => {
         evento.preventDefault();
         const texto = entrada.value.trim();
         if (!texto) return;
-        const actuales = obtenerResponsabilidadesCargo(selector.value);
-        if (actuales.some((item) => item.toLocaleLowerCase("es-ES") === texto.toLocaleLowerCase("es-ES"))) {
-            entrada.value = "";
-            return;
-        }
+        if (!selectorRol.value) return alert("Selecciona o configura un rol para esta profesión.");
         const inicio = document.getElementById("nuevaResponsabilidadInicio");
         const fin = document.getElementById("nuevaResponsabilidadFin");
         if (inicio?.value && fin?.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+        if (funcionResponsabilidadEnEdicion) {
+            const { cargo, rol, texto: textoAnterior } = funcionResponsabilidadEnEdicion;
+            if (!corregirFuncionProfesional(cargo, rol, textoAnterior, texto)) {
+                alert("Ya existe esa función para este rol.");
+                return;
+            }
+            guardarHorarioResponsabilidad(cargo, rol, texto, { inicio: inicio?.value || "", fin: fin?.value || "" });
+            cancelarEdicionFuncionResponsabilidad();
+            refrescarResponsabilidades();
+            return;
+        }
+        const actuales = obtenerResponsabilidadesCargo(selector.value, selectorRol.value);
+        if (actuales.some((item) => item.toLocaleLowerCase("es-ES") === texto.toLocaleLowerCase("es-ES"))) {
+            alert("Esa función ya existe para este rol.");
+            return;
+        }
         actuales.push(texto);
-        guardarResponsabilidadesCargo(selector.value, actuales);
-        guardarHorarioResponsabilidad(selector.value, texto, { inicio: inicio?.value || "", fin: fin?.value || "" });
-        entrada.value = "";
-        if (inicio) inicio.value = "";
-        if (fin) fin.value = "";
-        renderizarResponsabilidadesEditables();
-        mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || selector.value);
+        guardarResponsabilidadesCargo(selector.value, selectorRol.value, actuales);
+        guardarHorarioResponsabilidad(selector.value, selectorRol.value, texto, { inicio: inicio?.value || "", fin: fin?.value || "" });
+        cancelarEdicionFuncionResponsabilidad();
+        refrescarResponsabilidades();
     });
 }
 document.getElementById("quitarResponsabilidades")?.addEventListener("click", () => {
     const cargo = document.getElementById("cargoResponsabilidades")?.value;
-    if (!cargo) return;
-    const actuales = obtenerResponsabilidadesCargo(cargo);
+    const rol = document.getElementById("rolResponsabilidades")?.value;
+    if (!cargo || !rol) return;
+    const actuales = obtenerResponsabilidadesCargo(cargo, rol);
     if (!actuales.length) return;
-    if (!confirm(`¿Quitar las ${actuales.length} responsabilidades de ${cargo}?`)) return;
+    if (!confirm(`¿Quitar las ${actuales.length} funciones de ${cargo} · ${rol}?`)) return;
     actuales.forEach((texto) => {
-        guardarHorarioResponsabilidad(cargo, texto, null);
-        establecerResponsabilidadDeshabilitada(cargo, texto, false);
+        guardarHorarioResponsabilidad(cargo, rol, texto, null);
+        establecerResponsabilidadDeshabilitada(cargo, rol, texto, false);
     });
-    guardarResponsabilidadesCargo(cargo, []);
-    renderizarResponsabilidadesEditables();
-    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+    guardarResponsabilidadesCargo(cargo, rol, []);
+    refrescarResponsabilidades();
 });
 iniciarPestanaResponsabilidades();
 iniciarGestionResponsabilidades();
@@ -5822,13 +5969,13 @@ const FRANJAS_ACTIVIDAD = [
     { clave: "noche", turno: "noches", titulo: "Noche", icono: "🌙", color: "#6d28d9", fondo: "#f5f3ff", desde: "22:00", hasta: "24:00", inicioTurno: "22:00" }
 ];
 
-// Las actividades con hora van a su franja; las que no tienen hora se anclan al inicio del turno seleccionado (07:00 mañanas, 15:00 tardes).
-function agruparResponsabilidadesPorFranja(cargo, turno = "") {
+// Las funciones con hora van a su franja; las que no tienen hora se anclan al inicio del turno seleccionado.
+function agruparResponsabilidadesPorFranja(cargo, rol, turno = "") {
     const grupos = FRANJAS_ACTIVIDAD.map((franja) => ({ ...franja, items: [] }));
     const sinHora = { clave: "sinhora", titulo: "Sin hora asignada", icono: "🕒", color: "#64748b", fondo: "#f8fafc", items: [] };
     const franjaTurno = grupos.find((g) => g.turno === clasificarTurno(turno));
-    obtenerResponsabilidadesActivas(cargo).forEach((texto) => {
-        const horario = obtenerHorarioResponsabilidad(cargo, texto);
+    obtenerResponsabilidadesActivas(cargo, rol).forEach((texto) => {
+        const horario = obtenerHorarioResponsabilidad(cargo, rol, texto);
         const item = { texto, inicio: horario.inicio || "", fin: horario.fin || "", sugerida: false };
         let grupo = item.inicio ? grupos.find((g) => item.inicio >= g.desde && item.inicio < g.hasta) : null;
         if (!grupo && franjaTurno) {
@@ -5847,12 +5994,13 @@ function renderizarResponsabilidadesFicha() {
     const titulo = document.getElementById("tituloResponsabilidadesFicha");
     if (!lista || !titulo) return;
     const cargo = reglasPorEmpleado[cambioTurnoActivo?.empleado]?.cargo || "Otros";
-    titulo.textContent = `Responsabilidades sugeridas para ${cargo}`;
+    const rol = document.getElementById("nuevoTurnoIndividual")?.value || "";
+    titulo.textContent = `Funciones sugeridas para ${cargo}${rol ? ` · ${rol}` : ""}`;
     lista.innerHTML = "";
-    const grupos = agruparResponsabilidadesPorFranja(cargo, document.getElementById("nuevoTurnoIndividual")?.value);
+    const grupos = agruparResponsabilidadesPorFranja(cargo, rol, rol);
     if (!grupos.length) {
         const vacio = document.createElement("li");
-        vacio.textContent = "Sin responsabilidades definidas.";
+        vacio.textContent = "Sin funciones definidas para este rol.";
         lista.appendChild(vacio);
     }
     grupos.forEach((grupo) => {
@@ -5876,11 +6024,12 @@ function imprimirFichaTurno() {
         .map((el) => `<div class="usuario"><strong>${escapar(el.children[0]?.textContent)}</strong><span>${escapar(el.children[1]?.textContent)}</span></div>`).join("")
         || '<p class="vacio">Sin usuarios asignados.</p>';
     const cargoFicha = reglasPorEmpleado[cambioTurnoActivo.empleado]?.cargo || "Otros";
-    const bloquesActividades = agruparResponsabilidadesPorFranja(cargoFicha, document.getElementById("nuevoTurnoIndividual")?.value).map((grupo) => `
+    const rolFicha = document.getElementById("nuevoTurnoIndividual")?.value || "";
+    const bloquesActividades = agruparResponsabilidadesPorFranja(cargoFicha, rolFicha, rolFicha).map((grupo) => `
 <div class="franja" style="border-color:${grupo.color};background:${grupo.fondo}">
 <div class="franja-titulo" style="background:${grupo.color}">${grupo.icono} ${escapar(grupo.titulo)}</div>
 ${grupo.items.map((a) => `<div class="actividad"><span class="hora" style="color:${grupo.color}">${escapar(a.inicio) || "--:--"} – ${escapar(a.fin) || "--:--"}</span><span>${escapar(a.texto)}</span></div>`).join("")}
-</div>`).join("") || '<p class="vacio">Sin responsabilidades definidas.</p>';
+</div>`).join("") || '<p class="vacio">Sin funciones definidas para este rol.</p>';
     const campo = (id) => document.getElementById(id);
     const opcion = (id) => campo(id)?.selectedOptions?.[0]?.textContent || campo(id)?.value || "";
     const ventana = window.open("", "_blank", "width=800,height=900");
@@ -5888,7 +6037,7 @@ ${grupo.items.map((a) => `<div class="actividad"><span class="hora" style="color
         alert("El navegador ha bloqueado la ventana de impresión. Permite las ventanas emergentes.");
         return;
     }
-    ventana.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Ficha de atención</title>
+    ventana.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Ficha de turno</title>
 <style>
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font-family:"Segoe UI",Arial,sans-serif;margin:0;padding:24px;color:#0f172a;font-size:13px}
@@ -5908,11 +6057,11 @@ h2{font-size:14px;margin:18px 0 8px;color:#1d4ed8;border-bottom:2px solid #dbeaf
 .vacio{color:#64748b;font-style:italic}
 .pie{margin-top:20px;display:flex;justify-content:space-between;color:#64748b;font-size:11px}
 </style></head><body>
-<div class="cabecera"><h1>Ficha de atención</h1><p>${escapar(campo("detalleCambioTurno")?.textContent)}</p></div>
+<div class="cabecera"><h1>Ficha de turno</h1><p>${escapar(campo("detalleCambioTurno")?.textContent)}</p></div>
 <h2>Asignación</h2><div class="datos"><div><small>Turno</small>${escapar(opcion("nuevoTurnoIndividual"))}</div><div><small>Unidad</small>${escapar(opcion("unidadCambioTurno"))}</div><div><small>Horario</small>${escapar(campo("horarioManualCambioTurno")?.value) || "—"}</div></div>
 <p class="nota"><strong>Observación:</strong> ${escapar(campo("observacionCambioTurno")?.value) || "—"}</p><p class="nota"><strong>Ordenado por:</strong> ${escapar(campo("ordenadoPorCambioTurno")?.value) || "—"}</p>
 <h2>${escapar(campo("resumenFichaAtencion")?.textContent)}</h2>${usuarios}
-<h2>Actividades por franja horaria · ${escapar(cargoFicha)}</h2>${bloquesActividades}
+<h2>Funciones por franja horaria · ${escapar(cargoFicha)} · ${escapar(rolFicha)}</h2>${bloquesActividades || '<p class="vacio">Sin funciones definidas para este rol.</p>'}
 <div class="pie"><span>Organizador de Turnos</span><span>Impreso el ${escapar(new Date().toLocaleString("es-ES"))}</span></div>
 </body></html>`);
     ventana.document.close();
@@ -6865,6 +7014,15 @@ function renderizarReglasPorRol() {
     const lista = document.getElementById("listaReglasRol");
     if (!selector || !lista) return;
     const seleccionado = selector.value;
+    const selectorCargo = document.getElementById("reglaRolProfesion");
+    if (selectorCargo && !selectorCargo.options.length) {
+        CARGOS_PROFESIONALES.forEach((cargo) => {
+            const opcion = document.createElement("option");
+            opcion.value = cargo;
+            opcion.textContent = cargo;
+            selectorCargo.appendChild(opcion);
+        });
+    }
     const codigos = [...new Set([...catalogoTurnos, ...rolesPersonalizadosGuardados].map((turno) => turno.codigo))]
         .filter((codigo) => codigo && !["Descanso", "Vacaciones", "Libre"].includes(codigo));
     selector.innerHTML = "";
@@ -6875,6 +7033,8 @@ function renderizarReglasPorRol() {
         selector.appendChild(opcion);
     });
     if (codigos.includes(seleccionado)) selector.value = seleccionado;
+    const cargoExclusivo = obtenerProfesionExclusivaPorTurno(selector.value);
+    if (cargoExclusivo && selectorCargo) selectorCargo.value = cargoExclusivo;
 
     lista.innerHTML = "";
     if (!reglasPorRol.length) {
@@ -7038,29 +7198,150 @@ document.getElementById("principal-tab-reglas")?.addEventListener("click", rende
 renderizarPalabrasClave();
 
 
+let funcionReglaEnEdicion = null;
+
+function cancelarEdicionFuncionEnReglas() {
+    funcionReglaEnEdicion = null;
+    ["textoFuncionRol", "inicioFuncionRol", "finFuncionRol"].forEach((id) => {
+        const campo = document.getElementById(id);
+        if (campo) campo.value = "";
+    });
+    const boton = document.querySelector("#formFuncionRol button[type='submit']");
+    if (boton) boton.textContent = "Añadir función";
+    const cancelar = document.getElementById("cancelarEdicionFuncionRol");
+    if (cancelar) cancelar.hidden = true;
+}
+
+function renderizarFuncionesRolEnReglas() {
+    const contenedor = document.getElementById("responsabilidadesRolRegla");
+    const cargo = document.getElementById("reglaRolProfesion")?.value;
+    const rol = document.getElementById("reglaRolCodigo")?.value;
+    const franja = document.getElementById("reglaRolFranja")?.value;
+    if (!contenedor || !cargo || !rol) return;
+    contenedor.replaceChildren();
+    const encabezado = document.createElement("small");
+    encabezado.textContent = `Funciones para ${cargo} · ${rol}${franja ? ` · ${franja.toLowerCase()}` : ""}`;
+    contenedor.appendChild(encabezado);
+    const lista = document.createElement("ul");
+    const franjaActiva = FRANJAS_ACTIVIDAD.find((item) => item.titulo === franja);
+    const funciones = obtenerResponsabilidadesActivas(cargo, rol)
+        .map((texto) => ({ texto, horario: obtenerHorarioResponsabilidad(cargo, rol, texto) }))
+        .filter(({ horario }) => !franjaActiva || !horario.inicio || (horario.inicio >= franjaActiva.desde && horario.inicio < franjaActiva.hasta));
+    if (!funciones.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "Sin funciones definidas para esta profesión y rol.";
+        lista.appendChild(vacio);
+    }
+    funciones.forEach(({ texto, horario }) => {
+        const item = document.createElement("li");
+        const contenido = document.createElement("span");
+        contenido.textContent = `${horario.inicio || horario.fin ? `${horario.inicio || "--:--"} - ${horario.fin || "--:--"} · ` : ""}${texto}`;
+        const acciones = document.createElement("div");
+        acciones.className = "acciones-responsabilidad";
+        const corregir = document.createElement("button");
+        corregir.type = "button";
+        corregir.className = "boton boton-secundario boton-actividad";
+        corregir.textContent = "Corregir";
+        corregir.setAttribute("aria-label", `Corregir función ${texto} de ${cargo} en ${rol}`);
+        corregir.addEventListener("click", () => {
+            const entrada = document.getElementById("textoFuncionRol");
+            const inicio = document.getElementById("inicioFuncionRol");
+            const fin = document.getElementById("finFuncionRol");
+            if (!entrada || !inicio || !fin) return;
+            funcionReglaEnEdicion = { cargo, rol, texto };
+            entrada.value = texto;
+            inicio.value = horario.inicio || "";
+            fin.value = horario.fin || "";
+            document.querySelector("#formFuncionRol button[type='submit']").textContent = "Guardar función";
+            document.getElementById("cancelarEdicionFuncionRol").hidden = false;
+            entrada.focus();
+        });
+        const eliminar = document.createElement("button");
+        eliminar.type = "button";
+        eliminar.className = "boton boton-peligro boton-actividad";
+        eliminar.textContent = "Eliminar";
+        eliminar.setAttribute("aria-label", `Eliminar función ${texto} de ${cargo} en ${rol}`);
+        eliminar.addEventListener("click", () => {
+            if (!confirm(`¿Eliminar la función "${texto}" de ${cargo} · ${rol}?`)) return;
+            if (funcionReglaEnEdicion?.cargo === cargo && funcionReglaEnEdicion.rol === rol &&
+                funcionReglaEnEdicion.texto === texto) cancelarEdicionFuncionEnReglas();
+            eliminarFuncionProfesional(cargo, rol, texto);
+            renderizarFuncionesRolEnReglas();
+            mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+        });
+        acciones.append(corregir, eliminar);
+        item.append(contenido, acciones);
+        lista.appendChild(item);
+    });
+    contenedor.appendChild(lista);
+}
+
+document.getElementById("formFuncionRol")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    const cargo = document.getElementById("reglaRolProfesion")?.value;
+    const rol = document.getElementById("reglaRolCodigo")?.value;
+    const entrada = document.getElementById("textoFuncionRol");
+    const texto = entrada?.value.trim();
+    const inicio = document.getElementById("inicioFuncionRol");
+    const fin = document.getElementById("finFuncionRol");
+    if (!cargo || !rol || !texto) return;
+    if (inicio.value && fin.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+    if (funcionReglaEnEdicion) {
+        const { cargo: cargoAnterior, rol: rolAnterior, texto: textoAnterior } = funcionReglaEnEdicion;
+        if (cargo !== cargoAnterior || rol !== rolAnterior || !corregirFuncionProfesional(cargo, rol, textoAnterior, texto)) {
+            alert("Ya existe esa función para este rol o la edición quedó desactualizada.");
+            return;
+        }
+        guardarHorarioResponsabilidad(cargo, rol, texto, { inicio: inicio.value, fin: fin.value });
+        cancelarEdicionFuncionEnReglas();
+        renderizarFuncionesRolEnReglas();
+        mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+        return;
+    }
+    const funciones = obtenerResponsabilidadesCargo(cargo, rol);
+    if (funciones.some((funcion) => funcion.toLocaleLowerCase("es-ES") === texto.toLocaleLowerCase("es-ES"))) {
+        alert("Esa función ya existe para esta profesión y rol.");
+        return;
+    }
+    funciones.push(texto);
+    guardarResponsabilidadesCargo(cargo, rol, funciones);
+    guardarHorarioResponsabilidad(cargo, rol, texto, { inicio: inicio.value, fin: fin.value });
+    cancelarEdicionFuncionEnReglas();
+    renderizarFuncionesRolEnReglas();
+    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+});
+document.getElementById("cancelarEdicionFuncionRol")?.addEventListener("click", cancelarEdicionFuncionEnReglas);
+
+
 function mostrarResponsabilidadesDeRol(selectorId, contenedorId, franja = "") {
     const selector = document.getElementById(selectorId);
     const contenedor = document.getElementById(contenedorId);
     if (!selector || !contenedor) return;
+    if (selectorId === "reglaRolCodigo") {
+        renderizarFuncionesRolEnReglas();
+        return;
+    }
     contenedor.innerHTML = "";
     const rol = selector.value;
     if (!rol) return;
+    const cargoSelector = selectorId === "reglaRolCodigo" ? document.getElementById("reglaRolProfesion") : null;
     const cargoExclusivo = obtenerProfesionExclusivaPorTurno(rol);
-    const cargos = cargoExclusivo ? [cargoExclusivo] : Object.keys(RESPONSABILIDADES_POR_CARGO);
+    const cargos = cargoSelector?.value
+        ? [cargoSelector.value]
+        : cargoExclusivo ? [cargoExclusivo] : CARGOS_PROFESIONALES;
     const franjaActiva = FRANJAS_ACTIVIDAD.find((f) => f.titulo === franja);
     const titulo = document.createElement("small");
     const sufijo = franjaActiva ? ` · ${franjaActiva.titulo.toLowerCase()}` : "";
-    titulo.textContent = cargoExclusivo
-        ? `Responsabilidades del rol ${rol} (${cargoExclusivo})${sufijo}`
-        : `Responsabilidades existentes para el rol ${rol} (rol compartido)${sufijo}`;
+    titulo.textContent = `Funciones para ${cargos.join(", ")} · ${rol}${sufijo}`;
     contenedor.appendChild(titulo);
     cargos.forEach((cargo) => {
-        const responsabilidades = obtenerResponsabilidadesActivas(cargo)
-            .map((texto) => ({ texto, horario: obtenerHorarioResponsabilidad(cargo, texto) }))
+        const responsabilidades = obtenerResponsabilidadesActivas(cargo, rol)
+            .map((texto) => ({ texto, horario: obtenerHorarioResponsabilidad(cargo, rol, texto) }))
             .filter(({ horario }) => !franjaActiva || !horario.inicio || (horario.inicio >= franjaActiva.desde && horario.inicio < franjaActiva.hasta))
             .sort((x, y) => (x.horario.inicio || franjaActiva?.inicioTurno || "").localeCompare(y.horario.inicio || franjaActiva?.inicioTurno || ""));
-        if (!responsabilidades.length && !cargoExclusivo) return;
-        if (!cargoExclusivo) {
+        if (!responsabilidades.length && !cargoSelector?.value && !cargoExclusivo) return;
+        if (!cargoSelector?.value && !cargoExclusivo) {
             const subtitulo = document.createElement("strong");
             subtitulo.textContent = cargo;
             contenedor.appendChild(subtitulo);
@@ -7068,7 +7349,7 @@ function mostrarResponsabilidadesDeRol(selectorId, contenedorId, franja = "") {
         const lista = document.createElement("ul");
         if (!responsabilidades.length) {
             const vacio = document.createElement("li");
-            vacio.textContent = "Sin responsabilidades definidas.";
+            vacio.textContent = "Sin funciones definidas.";
             lista.appendChild(vacio);
         }
         responsabilidades.forEach(({ texto, horario }) => {
@@ -7088,13 +7369,30 @@ function refrescarResponsabilidadesDeRol() {
 
 // Al elegir el rol (M1, T1…) la franja se ajusta sola y la vista muestra solo esa franja.
 document.getElementById("reglaRolCodigo")?.addEventListener("change", (evento) => {
+    cancelarEdicionFuncionEnReglas();
     const franja = franjaDeRol(evento.target.value);
     const selectorFranja = document.getElementById("reglaRolFranja");
+    const cargoExclusivo = obtenerProfesionExclusivaPorTurno(evento.target.value);
+    const selectorCargo = document.getElementById("reglaRolProfesion");
+    if (cargoExclusivo && selectorCargo) selectorCargo.value = cargoExclusivo;
     if (franja && selectorFranja) selectorFranja.value = franja;
     renderizarReglasPorRol();
     refrescarResponsabilidadesDeRol();
 });
+document.getElementById("reglaRolProfesion")?.addEventListener("change", () => {
+    cancelarEdicionFuncionEnReglas();
+    const selectorRol = document.getElementById("reglaRolCodigo");
+    const roles = obtenerRolesDeProfesion(document.getElementById("reglaRolProfesion").value);
+    if (selectorRol && roles.length && !roles.includes(selectorRol.value)) {
+        selectorRol.value = roles[0];
+        const franja = franjaDeRol(selectorRol.value);
+        if (franja) document.getElementById("reglaRolFranja").value = franja;
+    }
+    renderizarReglasPorRol();
+    refrescarResponsabilidadesDeRol();
+});
 document.getElementById("reglaRolFranja")?.addEventListener("change", () => {
+    cancelarEdicionFuncionEnReglas();
     renderizarReglasPorRol();
     refrescarResponsabilidadesDeRol();
 });
@@ -7113,43 +7411,46 @@ function renderizarDialogoResponsabilidades() {
     document.querySelectorAll(".subpestana-dlg").forEach((p) => p.classList.toggle("active", p.dataset.dlg === modoDialogoResponsabilidades));
     contenedor.innerHTML = "";
     let hay = false;
-    Object.keys(RESPONSABILIDADES_POR_CARGO).forEach((cargo) => {
-        const lista = obtenerResponsabilidadesCargo(cargo);
-        if (!lista.length) return;
-        hay = true;
-        const titulo = document.createElement("h4");
-        titulo.textContent = cargo;
-        const ul = document.createElement("ul");
-        ul.className = "lista-responsabilidades";
-        lista.forEach((texto) => {
-            const item = document.createElement("li");
-            const label = document.createElement("label");
-            const check = document.createElement("input");
-            check.type = "checkbox";
-            if (eliminar) {
-                check.dataset.cargo = cargo;
-                check.value = texto;
-                label.append(check, ` ${texto}`);
-            } else {
-                check.checked = !responsabilidadDeshabilitada(cargo, texto);
-                check.setAttribute("aria-label", `Habilitar ${texto}`);
-                check.addEventListener("change", () => {
-                    establecerResponsabilidadDeshabilitada(cargo, texto, !check.checked);
+    CARGOS_PROFESIONALES.forEach((cargo) => {
+        obtenerRolesDeProfesion(cargo).forEach((rol) => {
+            const lista = obtenerResponsabilidadesCargo(cargo, rol);
+            if (!lista.length) return;
+            hay = true;
+            const titulo = document.createElement("h4");
+            titulo.textContent = `${cargo} · ${rol}`;
+            const ul = document.createElement("ul");
+            ul.className = "lista-responsabilidades";
+            lista.forEach((texto) => {
+                const item = document.createElement("li");
+                const label = document.createElement("label");
+                const check = document.createElement("input");
+                check.type = "checkbox";
+                if (eliminar) {
+                    check.dataset.cargo = cargo;
+                    check.dataset.rol = rol;
+                    check.value = texto;
+                    label.append(check, ` ${texto}`);
+                } else {
+                    check.checked = !responsabilidadDeshabilitada(cargo, rol, texto);
+                    check.setAttribute("aria-label", `Habilitar ${texto} (${cargo}, ${rol})`);
+                    check.addEventListener("change", () => {
+                        establecerResponsabilidadDeshabilitada(cargo, rol, texto, !check.checked);
+                        item.classList.toggle("responsabilidad-deshabilitada", !check.checked);
+                        refrescarResponsabilidades();
+                    });
                     item.classList.toggle("responsabilidad-deshabilitada", !check.checked);
-                    refrescarResponsabilidades();
-                });
-                item.classList.toggle("responsabilidad-deshabilitada", !check.checked);
-                label.append(check, ` ${texto}${textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo, texto))}`);
-            }
-            item.appendChild(label);
-            ul.appendChild(item);
+                    label.append(check, ` ${texto}${textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo, rol, texto))}`);
+                }
+                item.appendChild(label);
+                ul.appendChild(item);
+            });
+            contenedor.append(titulo, ul);
         });
-        contenedor.append(titulo, ul);
     });
     if (!hay) {
         const vacio = document.createElement("p");
         vacio.className = "responsabilidad-vacia";
-        vacio.textContent = "No hay responsabilidades creadas.";
+        vacio.textContent = "No hay funciones creadas.";
         contenedor.appendChild(vacio);
     }
 }
@@ -7168,16 +7469,20 @@ document.querySelectorAll(".subpestana-dlg").forEach((pestana) => {
 document.getElementById("cerrarDlgResponsabilidades")?.addEventListener("click", () => document.getElementById("dialogoResponsabilidades")?.close());
 document.getElementById("eliminarDlgSeleccionadas")?.addEventListener("click", () => {
     const marcadas = [...document.querySelectorAll("#listadoDlgResponsabilidades input:checked")];
-    if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
-    if (!confirm(`¿Eliminar ${marcadas.length} responsabilidad(es)?`)) return;
-    const porCargo = {};
-    marcadas.forEach((c) => (porCargo[c.dataset.cargo] ||= []).push(c.value));
-    Object.entries(porCargo).forEach(([cargo, textos]) => {
+    if (!marcadas.length) return alert("Marca al menos una función.");
+    if (!confirm(`¿Eliminar ${marcadas.length} función(es)?`)) return;
+    const porCargoYRol = new Map();
+    marcadas.forEach((check) => {
+        const clave = `${check.dataset.cargo}|${check.dataset.rol}`;
+        if (!porCargoYRol.has(clave)) porCargoYRol.set(clave, { cargo: check.dataset.cargo, rol: check.dataset.rol, textos: [] });
+        porCargoYRol.get(clave).textos.push(check.value);
+    });
+    porCargoYRol.forEach(({ cargo, rol, textos }) => {
         textos.forEach((texto) => {
-            guardarHorarioResponsabilidad(cargo, texto, null);
-            establecerResponsabilidadDeshabilitada(cargo, texto, false);
+            guardarHorarioResponsabilidad(cargo, rol, texto, null);
+            establecerResponsabilidadDeshabilitada(cargo, rol, texto, false);
         });
-        guardarResponsabilidadesCargo(cargo, obtenerResponsabilidadesCargo(cargo).filter((t) => !textos.includes(t)));
+        guardarResponsabilidadesCargo(cargo, rol, obtenerResponsabilidadesCargo(cargo, rol).filter((texto) => !textos.includes(texto)));
     });
     refrescarResponsabilidades();
     renderizarDialogoResponsabilidades();
