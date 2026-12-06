@@ -428,9 +428,11 @@ function obtenerEmpleadosDeProfesion(cargo = "") {
     return empleados.filter((nombre) => !cargo || cargoDeEmpleado(nombre) === cargo);
 }
 
+// El cuadro generado permanece tal cual hasta que el usuario dé otra orden (generar, actualizar o limpiar).
 function actualizarCuadroTrasCambioPersonal() {
-    if (asignacionesActuales.length && document.getElementById("panelManual")?.hidden !== false) {
-        generarTurnos();
+    if (asignacionesActuales.length && estadoCuadro) {
+        estadoCuadro.textContent = "Hay cambios de personal: pulsa «Actualizar cuadro» para aplicarlos";
+        estadoCuadro.className = "estado-cuadro estado-pendiente";
     }
 }
 
@@ -698,6 +700,13 @@ function cambiarPestanaEmpleado(nombrePestana) {
         panel.classList.toggle("active", activo);
         panel.style.display = activo ? "block" : "none";
     });
+
+    if (nombrePestana === "responsabilidades") {
+        const selectorCargo = document.getElementById("cargoResponsabilidades");
+        if (selectorCargo && cargoEmpleadoModal) selectorCargo.value = cargoEmpleadoModal.value;
+        renderizarResponsabilidadesEditables();
+        renderizarGestionResponsabilidades();
+    }
 
     if (nombrePestana === "reglas" && empleadoActivo.nombre) {
         try {
@@ -1077,17 +1086,22 @@ function normalizarConfiguracionUnidades(configuracion) {
             ...(actual?.puestos || {}),
             ...(datos?.puestos || {})
         });
+        const profesionesPermitidas = Array.isArray(datos?.profesionesPermitidas)
+            ? [...new Set(datos.profesionesPermitidas.filter((cargo) => typeof cargo === "string" && cargo.trim()))]
+            : actual?.profesionesPermitidas || [];
 
         resultado[nombreNormalizado] = actual
             ? {
                 color: datos?.color || actual.color,
                 turnos: [...new Set([...actual.turnos, ...turnos])],
-                puestos
+                puestos,
+                profesionesPermitidas
             }
             : {
                 color: datos?.color || COLOR_UNIDAD_PREDETERMINADO,
                 turnos: [...new Set(turnos)],
-                puestos
+                puestos,
+                profesionesPermitidas
             };
     });
 
@@ -1124,7 +1138,8 @@ function sincronizarConfiguracionUnidadesDesdeFormulario() {
         datos[unidad] = {
             color: normalizarColor(bloque.querySelector("input[type='color']")?.value),
             turnos: Array.from(bloque.querySelectorAll("input[data-config-turno]:checked")).map((input) => input.value),
-            puestos: configuracionUnidades[unidad]?.puestos
+            puestos: configuracionUnidades[unidad]?.puestos,
+            profesionesPermitidas: configuracionUnidades[unidad]?.profesionesPermitidas
         };
     });
     configuracionUnidades = normalizarConfiguracionUnidades({ ...configuracionUnidades, ...datos });
@@ -1309,6 +1324,7 @@ function renderizarConfiguracionUnidades() {
     });
     actualizarSelectorUnidadNuevoRol();
     renderizarPuestosUnidades();
+    renderizarCoberturaProfesiones();
     renderizarDiasPorRol();
     renderizarParejas();
 }
@@ -1417,6 +1433,70 @@ function guardarPuestosUnidades() {
     localStorage.setItem(STORAGE_UNIDADES_CONFIG_KEY, JSON.stringify(configuracionUnidades));
     alert("Puestos requeridos guardados. Pulsa Actualizar cuadro para aplicarlos.");
 }
+
+function profesionPermitidaEnUnidad(unidad, regla) {
+    const permitidas = obtenerConfiguracionUnidad(unidad)?.profesionesPermitidas;
+    return !permitidas?.length || permitidas.includes(regla?.cargo || "Otros");
+}
+
+function horarioManualAplicable(asignacion, fecha) {
+    const clave = claveCambioTurno(asignacion.empleado, fecha);
+    const turno = cambiosTurnosManuales[clave];
+    const unidad = detallesCambiosManuales[clave]?.unidadNueva || asignacion.unidad;
+    if (turno && !["Descanso", "Libre", "Vacaciones"].includes(turno) &&
+        !profesionPermitidaEnUnidad(unidad, asignacion.regla)) return "";
+    return horariosManualesTurnos[clave] || "";
+}
+
+function renderizarCoberturaProfesiones() {
+    const contenedor = document.getElementById("configuracionCoberturaProfesiones");
+    if (!contenedor) return;
+    contenedor.replaceChildren();
+    const catalogo = [...catalogoTurnos, ...rolesPersonalizadosGuardados];
+    ordenarUnidades(Object.keys(configuracionUnidades), (unidad) => unidad).forEach((unidad) => {
+        const configuracion = configuracionUnidades[unidad];
+        const bloque = document.createElement("fieldset");
+        bloque.className = "cobertura-profesiones-unidad";
+        bloque.dataset.coberturaUnidad = unidad;
+        const titulo = document.createElement("legend");
+        titulo.textContent = unidad;
+        bloque.appendChild(titulo);
+        Object.keys(RESPONSABILIDADES_POR_CARGO).forEach((cargo) => {
+            const label = document.createElement("label");
+            label.className = "cobertura-profesion-opcion";
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.value = cargo;
+            input.checked = (configuracion.profesionesPermitidas || []).includes(cargo);
+            const texto = document.createElement("span");
+            const turnos = configuracion.turnos
+                .filter((codigo) => turnoCompatibleConProfesion({ cargo }, codigo))
+                .map((codigo) => catalogo.find((turno) => turno.codigo === codigo))
+                .filter(Boolean)
+                .map((turno) => `${turno.codigo} (${turno.horario})`);
+            texto.textContent = `${cargo}: ${turnos.length ? turnos.join(", ") : "sin turnos compatibles configurados"}`;
+            label.append(input, texto);
+            bloque.appendChild(label);
+        });
+        contenedor.appendChild(bloque);
+    });
+}
+
+document.getElementById("abrirCoberturaProfesiones")?.addEventListener("click", (evento) => {
+    const panel = document.getElementById("panelCoberturaProfesiones");
+    panel.hidden = !panel.hidden;
+    evento.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) renderizarCoberturaProfesiones();
+});
+
+document.getElementById("guardarCoberturaProfesiones")?.addEventListener("click", () => {
+    document.querySelectorAll("[data-cobertura-unidad]").forEach((bloque) => {
+        const configuracion = configuracionUnidades[bloque.dataset.coberturaUnidad];
+        if (configuracion) configuracion.profesionesPermitidas = [...bloque.querySelectorAll("input:checked")].map((input) => input.value);
+    });
+    localStorage.setItem(STORAGE_UNIDADES_CONFIG_KEY, JSON.stringify(configuracionUnidades));
+    alert("Profesiones permitidas guardadas. Pulsa Actualizar cuadro para aplicarlas.");
+});
 
 
 function guardarDiasPorRol() {
@@ -1981,8 +2061,11 @@ function abrirFichaUsuario(unidad, usuario) {
     });
     const cuidados = document.getElementById("fichaUsuarioCuidados");
     cuidados.value = usuario.cuidados || "";
+    const borrador = (usuario.responsabilidades || []).map((item) => ({ ...item }));
+    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesFicha"), borrador);
     document.getElementById("guardarCuidadosUsuario").onclick = () => {
         usuario.cuidados = cuidados.value.trim();
+        usuario.responsabilidades = borrador;
         guardarUsuariosPorUnidad();
         renderizarUsuariosUnidad();
         ventana.close();
@@ -2062,6 +2145,85 @@ function crearUnidadDesdeUsuarios() {
     renderizarUsuariosUnidad();
 }
 
+function crearEditorResponsabilidades(contenedor, lista) {
+    if (!contenedor) return;
+    const dibujar = () => {
+        contenedor.innerHTML = "";
+        const fila = document.createElement("div");
+        fila.className = "form-responsabilidad";
+        const texto = document.createElement("input");
+        texto.type = "text";
+        texto.maxLength = 120;
+        texto.placeholder = "Nueva responsabilidad";
+        texto.setAttribute("aria-label", "Nueva responsabilidad");
+        const inicio = document.createElement("input");
+        inicio.type = "time";
+        inicio.title = "Hora de inicio sugerida";
+        inicio.setAttribute("aria-label", "Hora de inicio sugerida");
+        const fin = document.createElement("input");
+        fin.type = "time";
+        fin.title = "Hora de fin sugerida";
+        fin.setAttribute("aria-label", "Hora de fin sugerida");
+        const añadir = document.createElement("button");
+        añadir.type = "button";
+        añadir.className = "boton boton-primario boton-actividad";
+        añadir.textContent = "Añadir";
+        const agregar = () => {
+            const valor = texto.value.trim();
+            if (!valor) return;
+            lista.push({ texto: valor, inicio: inicio.value, fin: fin.value });
+            dibujar();
+        };
+        añadir.addEventListener("click", agregar);
+        texto.addEventListener("keydown", (evento) => {
+            if (evento.key === "Enter") {
+                evento.preventDefault();
+                agregar();
+            }
+        });
+        fila.append(texto, inicio, fin, añadir);
+        const ul = document.createElement("ul");
+        ul.className = "lista-responsabilidades";
+        lista.forEach((responsabilidad, indice) => {
+            const item = document.createElement("li");
+            const span = document.createElement("span");
+            span.textContent = responsabilidad.texto;
+            const horas = document.createElement("div");
+            horas.className = "horas-responsabilidad";
+            [["inicio", "Inicio"], ["fin", "Fin"]].forEach(([clave, etiqueta]) => {
+                const label = document.createElement("label");
+                label.textContent = etiqueta;
+                const entrada = document.createElement("input");
+                entrada.type = "time";
+                entrada.value = responsabilidad[clave] || "";
+                entrada.addEventListener("change", () => {
+                    responsabilidad[clave] = entrada.value;
+                });
+                label.appendChild(entrada);
+                horas.appendChild(label);
+            });
+            const eliminar = document.createElement("button");
+            eliminar.type = "button";
+            eliminar.className = "boton boton-peligro boton-actividad";
+            eliminar.textContent = "Eliminar";
+            eliminar.addEventListener("click", () => {
+                lista.splice(indice, 1);
+                dibujar();
+            });
+            const acciones = document.createElement("div");
+            acciones.className = "acciones-responsabilidad";
+            acciones.appendChild(eliminar);
+            item.append(span, horas, acciones);
+            ul.appendChild(item);
+        });
+        contenedor.append(fila, ul);
+    };
+    dibujar();
+}
+
+let responsabilidadesNuevoUsuario = [];
+crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesUsuario"), responsabilidadesNuevoUsuario);
+
 function guardarUsuarioEnUnidad() {
     const unidad = document.getElementById("usuarioUnidad")?.value;
     const habitacion = document.getElementById("usuarioHabitacion")?.value.trim();
@@ -2085,7 +2247,9 @@ function guardarUsuarioEnUnidad() {
         roles[franja.clave] = document.querySelector(`#formUsuarioUnidad [data-turno-usuario='${franja.clave}']`)?.value || "";
     });
     const cuidados = document.getElementById("usuarioCuidados")?.value.trim() || "";
-    usuarios.push({ habitacion, nombre, sexo, roles, cuidados });
+    usuarios.push({ habitacion, nombre, sexo, roles, cuidados, responsabilidades: responsabilidadesNuevoUsuario.map((item) => ({ ...item })) });
+    responsabilidadesNuevoUsuario.length = 0;
+    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesUsuario"), responsabilidadesNuevoUsuario);
     guardarUsuariosPorUnidad();
     ["usuarioHabitacion", "usuarioNombre", "usuarioSexo", "usuarioRolManana", "usuarioRolTarde", "usuarioRolNoche", "usuarioCuidados"].forEach((id) => {
         const campo = document.getElementById(id);
@@ -2094,7 +2258,6 @@ function guardarUsuarioEnUnidad() {
     renderizarUsuariosUnidad();
 }
 
-document.getElementById("usuarioCrearUnidad")?.addEventListener("click", crearUnidadDesdeUsuarios);
 document.getElementById("usuarioUnidad")?.addEventListener("change", () => {
     document.querySelectorAll("#formUsuarioUnidad [data-turno-usuario]").forEach((campo) => {
         campo.value = "";
@@ -2248,21 +2411,287 @@ function calcularMaxTurnos(porcentaje) {
     return Math.max(1, Math.round((porcentaje / 100) * 7));
 }
 
+const STORAGE_RESPONSABILIDADES_KEY = "responsabilidadesPorCargoTurnos";
+
+function obtenerResponsabilidadesCargo(cargo) {
+    try {
+        const guardadas = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_KEY) || "{}");
+        if (Array.isArray(guardadas[cargo])) return guardadas[cargo];
+    } catch (error) {
+        console.error("No se pudieron cargar las responsabilidades", error);
+    }
+    return [...(RESPONSABILIDADES_POR_CARGO[cargo] || RESPONSABILIDADES_POR_CARGO.Otros)];
+}
+
+const STORAGE_RESPONSABILIDADES_OFF_KEY = "responsabilidadesDeshabilitadasTurnos";
+
+function leerResponsabilidadesDeshabilitadas() {
+    try {
+        const datos = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_OFF_KEY) || "{}");
+        return datos && typeof datos === "object" ? datos : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+function responsabilidadDeshabilitada(cargo, texto) {
+    return Boolean(leerResponsabilidadesDeshabilitadas()[`${cargo}|${texto}`]);
+}
+
+function establecerResponsabilidadDeshabilitada(cargo, texto, valor) {
+    const todas = leerResponsabilidadesDeshabilitadas();
+    if (valor) todas[`${cargo}|${texto}`] = true;
+    else delete todas[`${cargo}|${texto}`];
+    localStorage.setItem(STORAGE_RESPONSABILIDADES_OFF_KEY, JSON.stringify(todas));
+}
+
+function obtenerResponsabilidadesActivas(cargo) {
+    return obtenerResponsabilidadesCargo(cargo).filter((texto) => !responsabilidadDeshabilitada(cargo, texto));
+}
+
+function guardarResponsabilidadesCargo(cargo, lista) {
+    let guardadas = {};
+    try {
+        guardadas = JSON.parse(localStorage.getItem(STORAGE_RESPONSABILIDADES_KEY) || "{}");
+    } catch (error) {
+        guardadas = {};
+    }
+    guardadas[cargo] = lista;
+    localStorage.setItem(STORAGE_RESPONSABILIDADES_KEY, JSON.stringify(guardadas));
+}
+
 function mostrarResponsabilidadesCargo(cargo) {
     if (!responsabilidadesCargo) return;
     responsabilidadesCargo.innerHTML = "";
-    const responsabilidades = RESPONSABILIDADES_POR_CARGO[cargo] || RESPONSABILIDADES_POR_CARGO.Otros;
+    const responsabilidades = obtenerResponsabilidadesActivas(cargo);
     const titulo = document.createElement("small");
     titulo.textContent = `Responsabilidades sugeridas para ${cargo || "Otros"}`;
     responsabilidadesCargo.appendChild(titulo);
     const lista = document.createElement("ul");
     responsabilidades.forEach((responsabilidad) => {
         const item = document.createElement("li");
-        item.textContent = responsabilidad;
+        item.textContent = responsabilidad + textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo, responsabilidad));
         lista.appendChild(item);
     });
     responsabilidadesCargo.appendChild(lista);
 }
+
+const STORAGE_HORARIO_RESPONSABILIDADES_KEY = "horarioResponsabilidadesTurnos";
+
+function leerHorariosResponsabilidades() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_HORARIO_RESPONSABILIDADES_KEY) || "{}");
+    } catch (error) {
+        return {};
+    }
+}
+
+function obtenerHorarioResponsabilidad(cargo, texto) {
+    return leerHorariosResponsabilidades()[`${cargo}|${texto}`] || {};
+}
+
+function guardarHorarioResponsabilidad(cargo, texto, datos) {
+    const todos = leerHorariosResponsabilidades();
+    if (datos && (datos.inicio || datos.fin)) todos[`${cargo}|${texto}`] = datos;
+    else delete todos[`${cargo}|${texto}`];
+    localStorage.setItem(STORAGE_HORARIO_RESPONSABILIDADES_KEY, JSON.stringify(todos));
+}
+
+function textoHorarioResponsabilidad(datos) {
+    if (!datos?.inicio && !datos?.fin) return "";
+    return ` (${datos.inicio || "--:--"} - ${datos.fin || "--:--"})`;
+}
+
+function renderizarGestionResponsabilidades() {
+    const selector = document.getElementById("cargoResponsabilidades");
+    const contenedor = document.getElementById("listaResponsabilidadesGestion");
+    const botones = document.getElementById("botonesProfesionResponsabilidades");
+    if (!selector) return;
+    const cargo = selector.value;
+    botones?.querySelectorAll("button").forEach((boton) => {
+        const activo = boton.dataset.cargo === cargo;
+        boton.classList.toggle("active", activo);
+        boton.setAttribute("aria-pressed", String(activo));
+    });
+    if (!contenedor) return;
+    contenedor.innerHTML = "";
+    const todas = obtenerResponsabilidadesCargo(cargo);
+    if (!todas.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "Sin responsabilidades.";
+        contenedor.appendChild(vacio);
+    }
+    todas.forEach((texto) => {
+        const item = document.createElement("li");
+        const label = document.createElement("label");
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.value = texto;
+        const apagada = responsabilidadDeshabilitada(cargo, texto);
+        label.append(check, ` ${texto}${apagada ? " (deshabilitada)" : ""}`);
+        item.classList.toggle("responsabilidad-deshabilitada", apagada);
+        item.appendChild(label);
+        contenedor.appendChild(item);
+    });
+}
+
+function refrescarResponsabilidades() {
+    renderizarResponsabilidadesEditables();
+    renderizarGestionResponsabilidades();
+    const cargo = document.getElementById("cargoResponsabilidades")?.value;
+    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+}
+
+function iniciarGestionResponsabilidades() {
+    const selector = document.getElementById("cargoResponsabilidades");
+    const botones = document.getElementById("botonesProfesionResponsabilidades");
+    if (!selector || !botones) return;
+    [...selector.options].forEach((opcion) => {
+        const boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "boton boton-secundario boton-actividad";
+        boton.dataset.cargo = opcion.value;
+        boton.textContent = opcion.textContent;
+        boton.addEventListener("click", () => {
+            selector.value = opcion.value;
+            selector.dispatchEvent(new Event("change"));
+        });
+        botones.appendChild(boton);
+    });
+    selector.addEventListener("change", renderizarGestionResponsabilidades);
+    document.querySelectorAll(".subpestana-resp").forEach((pestana) => {
+        pestana.addEventListener("click", () => {
+            document.querySelectorAll(".subpestana-resp").forEach((p) => p.classList.toggle("active", p === pestana));
+            document.getElementById("subresp-listado").hidden = pestana.dataset.subresp !== "listado";
+            document.getElementById("subresp-gestionar").hidden = pestana.dataset.subresp !== "gestionar";
+            refrescarResponsabilidades();
+        });
+    });
+    const seleccionadas = () => [...document.querySelectorAll("#listaResponsabilidadesGestion input:checked")].map((c) => c.value);
+    document.getElementById("deshabilitarSeleccionadas")?.addEventListener("click", () => {
+        const cargo = selector.value;
+        const marcadas = seleccionadas();
+        if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
+        marcadas.forEach((texto) => establecerResponsabilidadDeshabilitada(cargo, texto, !responsabilidadDeshabilitada(cargo, texto)));
+        refrescarResponsabilidades();
+    });
+    document.getElementById("eliminarSeleccionadas")?.addEventListener("click", () => {
+        const cargo = selector.value;
+        const marcadas = seleccionadas();
+        if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
+        if (!confirm(`¿Eliminar ${marcadas.length} responsabilidad(es) de ${cargo}?`)) return;
+        marcadas.forEach((texto) => {
+            guardarHorarioResponsabilidad(cargo, texto, null);
+            establecerResponsabilidadDeshabilitada(cargo, texto, false);
+        });
+        guardarResponsabilidadesCargo(cargo, obtenerResponsabilidadesCargo(cargo).filter((texto) => !marcadas.includes(texto)));
+        refrescarResponsabilidades();
+    });
+}
+
+function renderizarResponsabilidadesEditables() {
+    const selector = document.getElementById("cargoResponsabilidades");
+    const contenedor = document.getElementById("listaResponsabilidadesEditable");
+    if (!selector || !contenedor) return;
+    const cargo = selector.value;
+    const responsabilidades = obtenerResponsabilidadesCargo(cargo);
+    contenedor.innerHTML = "";
+    if (!responsabilidades.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "Sin responsabilidades. Añade la primera.";
+        contenedor.appendChild(vacio);
+    }
+    responsabilidades.forEach((texto, indice) => {
+        const item = document.createElement("li");
+        const span = document.createElement("span");
+        const apagada = responsabilidadDeshabilitada(cargo, texto);
+        span.textContent = apagada ? `${texto} (deshabilitada)` : texto;
+        item.classList.toggle("responsabilidad-deshabilitada", apagada);
+        const eliminar = document.createElement("button");
+        eliminar.type = "button";
+        eliminar.className = "boton boton-peligro";
+        eliminar.textContent = "Eliminar";
+        eliminar.setAttribute("aria-label", `Eliminar responsabilidad: ${texto}`);
+        const horario = obtenerHorarioResponsabilidad(cargo, texto);
+        const horas = document.createElement("div");
+        horas.className = "horas-responsabilidad";
+        [["inicio", "Inicio"], ["fin", "Fin"]].forEach(([clave, etiqueta]) => {
+            const label = document.createElement("label");
+            label.textContent = etiqueta;
+            const entrada = document.createElement("input");
+            entrada.type = "time";
+            entrada.value = horario[clave] || "";
+            entrada.setAttribute("aria-label", `Hora de ${etiqueta.toLowerCase()} sugerida: ${texto}`);
+            entrada.addEventListener("change", () => {
+                guardarHorarioResponsabilidad(cargo, texto, { ...obtenerHorarioResponsabilidad(cargo, texto), [clave]: entrada.value });
+                mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+            });
+            label.appendChild(entrada);
+            horas.appendChild(label);
+        });
+        eliminar.addEventListener("click", () => {
+            guardarHorarioResponsabilidad(cargo, texto, null);
+            establecerResponsabilidadDeshabilitada(cargo, texto, false);
+            const actuales = obtenerResponsabilidadesCargo(cargo);
+            actuales.splice(indice, 1);
+            guardarResponsabilidadesCargo(cargo, actuales);
+            renderizarResponsabilidadesEditables();
+            mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+        });
+        const acciones = document.createElement("div");
+        acciones.className = "acciones-responsabilidad";
+        acciones.append(inicio, fin, eliminar);
+        item.append(span, horas, acciones);
+        contenedor.appendChild(item);
+    });
+}
+
+function iniciarPestanaResponsabilidades() {
+    const selector = document.getElementById("cargoResponsabilidades");
+    const formulario = document.getElementById("formResponsabilidad");
+    const entrada = document.getElementById("nuevaResponsabilidad");
+    if (!selector || !formulario || !entrada) return;
+    selector.addEventListener("change", renderizarResponsabilidadesEditables);
+    formulario.addEventListener("submit", (evento) => {
+        evento.preventDefault();
+        const texto = entrada.value.trim();
+        if (!texto) return;
+        const actuales = obtenerResponsabilidadesCargo(selector.value);
+        if (actuales.some((item) => item.toLocaleLowerCase("es-ES") === texto.toLocaleLowerCase("es-ES"))) {
+            entrada.value = "";
+            return;
+        }
+        const inicio = document.getElementById("nuevaResponsabilidadInicio");
+        const fin = document.getElementById("nuevaResponsabilidadFin");
+        if (inicio?.value && fin?.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+        actuales.push(texto);
+        guardarResponsabilidadesCargo(selector.value, actuales);
+        guardarHorarioResponsabilidad(selector.value, texto, { inicio: inicio?.value || "", fin: fin?.value || "" });
+        entrada.value = "";
+        if (inicio) inicio.value = "";
+        if (fin) fin.value = "";
+        renderizarResponsabilidadesEditables();
+        mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || selector.value);
+    });
+}
+document.getElementById("quitarResponsabilidades")?.addEventListener("click", () => {
+    const cargo = document.getElementById("cargoResponsabilidades")?.value;
+    if (!cargo) return;
+    const actuales = obtenerResponsabilidadesCargo(cargo);
+    if (!actuales.length) return;
+    if (!confirm(`¿Quitar las ${actuales.length} responsabilidades de ${cargo}?`)) return;
+    actuales.forEach((texto) => {
+        guardarHorarioResponsabilidad(cargo, texto, null);
+        establecerResponsabilidadDeshabilitada(cargo, texto, false);
+    });
+    guardarResponsabilidadesCargo(cargo, []);
+    renderizarResponsabilidadesEditables();
+    mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+});
+iniciarPestanaResponsabilidades();
+iniciarGestionResponsabilidades();
 
 function mostrarEmpleados() {
     renderizarDiasPorRol();
@@ -3636,6 +4065,8 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
 
                 if (estaDeVacaciones && reglasEmpleado.vacacionesImpidenTurno.activa) {
                     turno = "Vacaciones";
+                } else if (!profesionPermitidaEnUnidad(unidad, regla)) {
+                    turno = "Descanso";
                 } else if (regla.diasLibre && regla.diasLibre.includes(fechasPeriodo[indiceDia].nombre) && regla.descanso !== false) {
                     turno = "Descanso";
                 } else if (regla.descanso !== false && obtenerMaxConsecutivosEfectivo(regla) && diasConsecutivos >= Math.max(1, obtenerMaxConsecutivosEfectivo(regla))) {
@@ -3701,11 +4132,16 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
                 const cambioManual = cambiosTurnosManuales[claveManual];
                 const vacacionesProtegidas = reglasAplicadas.vacacionesImpidenTurno.activa && estaEnVacaciones(regla, fechasPeriodo[indiceDia].valor);
                 const esVacacionManualFueraDeRango = cambioManual === "Vacaciones" && !vacacionesProtegidas;
-                if (cambioManual && turnoCompatibleConProfesion(regla, cambioManual) && !vacacionesProtegidas && !esVacacionManualFueraDeRango) {
+                const unidadManual = detallesCambiosManuales[claveManual]?.unidadNueva || unidad;
+                const descansa = ["Descanso", "Libre", "Vacaciones"].includes(cambioManual);
+                const profesionPermitida = descansa || profesionPermitidaEnUnidad(unidadManual, regla);
+                if (cambioManual && !profesionPermitida) {
+                    const aviso = `Cambio manual incompatible con profesión: ${empleado} en ${unidadManual}`;
+                    avisosCobertura.set(aviso, (avisosCobertura.get(aviso) || 0) + 1);
+                }
+                if (cambioManual && profesionPermitida && turnoCompatibleConProfesion(regla, cambioManual) && !vacacionesProtegidas && !esVacacionManualFueraDeRango) {
                     // El cambio manual solo afecta a esta celda: libera el puesto automático y fija
                     // la unidad del día sin tocar la unidad base ni a los demás empleados.
-                    const unidadManual = detallesCambiosManuales[claveManual]?.unidadNueva;
-                    const descansa = ["Descanso", "Libre", "Vacaciones"].includes(cambioManual);
                     if (descansa || !unidadManual || unidadesSonIguales(unidadManual, unidad)) {
                         delete unidadesPorDia[indiceDia];
                     } else {
@@ -3750,7 +4186,8 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
 
 function auditarAsignacionesFinales(asignaciones, fechasPeriodo) {
     const avisosReglas = Array.from(avisosCobertura.entries()).filter(([clave]) =>
-        clave.includes("pareja ") || clave.includes("por regla de días") || clave.startsWith("Horas ajustadas al contrato:")
+        clave.includes("pareja ") || clave.includes("por regla de días") || clave.startsWith("Horas ajustadas al contrato:") ||
+        clave.startsWith("Cambio manual incompatible con profesión:")
     );
     avisosCobertura = new Map(avisosReglas);
     const registrarAviso = (clave) => avisosCobertura.set(clave, (avisosCobertura.get(clave) || 0) + 1);
@@ -3812,7 +4249,8 @@ function auditarAsignacionesFinales(asignaciones, fechasPeriodo) {
 }
 
 function describirAvisoGeneracion(clave, cantidad) {
-    if (clave.startsWith("Horas ajustadas al contrato:") || clave.startsWith("Turno duplicado corregido:")) {
+    if (clave.startsWith("Horas ajustadas al contrato:") || clave.startsWith("Turno duplicado corregido:") ||
+        clave.startsWith("Cambio manual incompatible con profesión:")) {
         return `${clave} en ${cantidad} día(s).`;
     }
     return `Sin cubrir: ${clave} durante ${cantidad} día(s).`;
@@ -4041,7 +4479,7 @@ function elegirTurnoCobertura(registro, unidad, grupo, usados) {
 }
 
 function intentarAsignarCobertura(registro, dia, turno, unidad, fechasPeriodo) {
-    if (!turnoAsignableEnUnidad(unidad, turno) || !turnoCompatibleConProfesion(registro.regla, turno)) return false;
+    if (!profesionPermitidaEnUnidad(unidad, registro.regla) || !turnoAsignableEnUnidad(unidad, turno) || !turnoCompatibleConProfesion(registro.regla, turno)) return false;
     const original = registro.turnosOriginalesPorFecha;
     const previo = original[dia];
     const normalizar = (turnos) => {
@@ -4310,7 +4748,7 @@ function renderizarCuadroGrupo(grupo, asignaciones, fechasPeriodo) {
                                 codigo.textContent = datos.codigo;
                                 const horario = document.createElement("small");
                                 horario.className = "horario-turno-cuadrante";
-                                const horarioManual = horariosManualesTurnos[claveDia];
+                                const horarioManual = horarioManualAplicable(asignacion, fecha.valor);
                                 horario.textContent = horarioManual || datos.horario;
                                 celda.append(codigo, horario);
                                 const unidadDelDia = asignacion.unidadesPorDia?.[indiceFecha] || asignacion.unidad;
@@ -4407,9 +4845,11 @@ function obtenerAvisosVisibles() {
     if (!unidadFiltroCuadro) return Array.from(avisosCobertura.entries());
     const empleadosVisibles = new Set(obtenerAsignacionesVisibles().map((asignacion) => asignacion.empleado));
     return Array.from(avisosCobertura.entries()).filter(([clave]) => {
-        if (clave.startsWith(`${unidadFiltroCuadro} (`) || clave.startsWith(`Turno duplicado corregido: ${unidadFiltroCuadro} `)) return true;
+        if (clave.startsWith(`${unidadFiltroCuadro} (`) || clave.startsWith(`Turno duplicado corregido: ${unidadFiltroCuadro} `) ||
+            (clave.startsWith("Cambio manual incompatible con profesión:") && clave.endsWith(` en ${unidadFiltroCuadro}`))) return true;
         return Array.from(empleadosVisibles).some((empleado) =>
-            clave.startsWith(`${empleado}: `) || clave === `Horas ajustadas al contrato: ${empleado}`
+            clave.startsWith(`${empleado}: `) || clave === `Horas ajustadas al contrato: ${empleado}` ||
+            clave.startsWith(`Cambio manual incompatible con profesión: ${empleado} en `)
         );
     });
 }
@@ -4788,7 +5228,7 @@ function guardarCuadroActual() {
         ])),
         horarios: Object.fromEntries(asignacionesVisibles.map((asignacion) => [
             asignacion.empleado,
-            fechasPeriodoActual.map((fecha) => horariosManualesTurnos[claveCambioTurno(asignacion.empleado, fecha.valor)] || "")
+            fechasPeriodoActual.map((fecha) => horarioManualAplicable(asignacion, fecha.valor))
         ]))
     };
     cuadrosGuardados.push(cuadro);
@@ -5186,6 +5626,15 @@ function intercambiarTurnos(origen, destino) {
     const turnoA = asignacionA.turnos[indiceA];
     const turnoB = asignacionB.turnos[indiceB];
     if (turnoA === turnoB) return;
+    const unidadDia = (asignacion, indice) => asignacion.unidadesPorDia?.[indice] || asignacion.unidad;
+    const unidadA = unidadDia(asignacionA, indiceA);
+    const unidadB = unidadDia(asignacionB, indiceB);
+    const trabaja = (turno) => !["Descanso", "Libre", "Vacaciones"].includes(turno);
+    if ((trabaja(turnoB) && !profesionPermitidaEnUnidad(unidadB, asignacionA.regla)) ||
+        (trabaja(turnoA) && !profesionPermitidaEnUnidad(unidadA, asignacionB.regla))) {
+        alert("El intercambio no es posible: la profesión no está permitida en la unidad de destino.");
+        return;
+    }
 
     if ((obtenerProfesionExclusivaPorTurno(turnoB) && !turnoCompatibleConProfesion(asignacionA.regla, turnoB)) ||
         (obtenerProfesionExclusivaPorTurno(turnoA) && !turnoCompatibleConProfesion(asignacionB.regla, turnoA))) {
@@ -5208,9 +5657,6 @@ function intercambiarTurnos(origen, destino) {
     }
 
     registrarHistorialCambios();
-    const unidadDia = (asignacion, indice) => asignacion.unidadesPorDia?.[indice] || asignacion.unidad;
-    const unidadA = unidadDia(asignacionA, indiceA);
-    const unidadB = unidadDia(asignacionB, indiceB);
     // Cada celda recibe el turno y la unidad de la otra; sus horarios manuales anteriores dejan de aplicar.
     [[origen, asignacionA, turnoA, turnoB, unidadA, unidadB], [destino, asignacionB, turnoB, turnoA, unidadB, unidadA]]
         .forEach(([celda, asignacion, anterior, nuevo, unidadAnterior, unidadNueva]) => {
@@ -5280,6 +5726,10 @@ function copiarTurno(origen, destino) {
         return;
     }
     const unidad = asignacionA.unidadesPorDia?.[indiceA] || asignacionA.unidad;
+    if (!["Descanso", "Libre", "Vacaciones"].includes(turno) && !profesionPermitidaEnUnidad(unidad, asignacionB.regla)) {
+        alert("La copia no es posible: la profesión no está permitida en la unidad de destino.");
+        return;
+    }
     if (obtenerReglasAplicables(asignacionB.regla).respetarPuesto.activa &&
         !turnoPermitidoParaEmpleado(unidad, asignacionB.regla, turno, asignacionB.turnos[indiceB])) {
         alert("La copia no es posible: el turno no corresponde al puesto/cualificación del empleado de destino.");
@@ -5366,7 +5816,113 @@ function manejarClickCuadroTurnos(event) {
     abrirEditorCambioTurno(celda.dataset.empleado, celda.dataset.fecha);
 }
 
+const FRANJAS_ACTIVIDAD = [
+    { clave: "manana", turno: "mañanas", titulo: "Mañana", icono: "☀️", color: "#f59e0b", fondo: "#fffbeb", desde: "00:00", hasta: "15:00", inicioTurno: "07:00" },
+    { clave: "tarde", turno: "tardes", titulo: "Tarde", icono: "🌤️", color: "#2563eb", fondo: "#eff6ff", desde: "15:00", hasta: "22:00", inicioTurno: "15:00" },
+    { clave: "noche", turno: "noches", titulo: "Noche", icono: "🌙", color: "#6d28d9", fondo: "#f5f3ff", desde: "22:00", hasta: "24:00", inicioTurno: "22:00" }
+];
+
+// Las actividades con hora van a su franja; las que no tienen hora se anclan al inicio del turno seleccionado (07:00 mañanas, 15:00 tardes).
+function agruparResponsabilidadesPorFranja(cargo, turno = "") {
+    const grupos = FRANJAS_ACTIVIDAD.map((franja) => ({ ...franja, items: [] }));
+    const sinHora = { clave: "sinhora", titulo: "Sin hora asignada", icono: "🕒", color: "#64748b", fondo: "#f8fafc", items: [] };
+    const franjaTurno = grupos.find((g) => g.turno === clasificarTurno(turno));
+    obtenerResponsabilidadesActivas(cargo).forEach((texto) => {
+        const horario = obtenerHorarioResponsabilidad(cargo, texto);
+        const item = { texto, inicio: horario.inicio || "", fin: horario.fin || "", sugerida: false };
+        let grupo = item.inicio ? grupos.find((g) => item.inicio >= g.desde && item.inicio < g.hasta) : null;
+        if (!grupo && franjaTurno) {
+            grupo = franjaTurno;
+            item.inicio = franjaTurno.inicioTurno;
+            item.sugerida = true;
+        }
+        (grupo || sinHora).items.push(item);
+    });
+    grupos.forEach((g) => g.items.sort((x, y) => x.inicio.localeCompare(y.inicio) || Number(x.sugerida) - Number(y.sugerida)));
+    return [...grupos, sinHora].filter((g) => g.items.length);
+}
+
+function renderizarResponsabilidadesFicha() {
+    const lista = document.getElementById("listaResponsabilidadesFicha");
+    const titulo = document.getElementById("tituloResponsabilidadesFicha");
+    if (!lista || !titulo) return;
+    const cargo = reglasPorEmpleado[cambioTurnoActivo?.empleado]?.cargo || "Otros";
+    titulo.textContent = `Responsabilidades sugeridas para ${cargo}`;
+    lista.innerHTML = "";
+    const grupos = agruparResponsabilidadesPorFranja(cargo, document.getElementById("nuevoTurnoIndividual")?.value);
+    if (!grupos.length) {
+        const vacio = document.createElement("li");
+        vacio.textContent = "Sin responsabilidades definidas.";
+        lista.appendChild(vacio);
+    }
+    grupos.forEach((grupo) => {
+        const cabecera = document.createElement("li");
+        cabecera.className = "franja-actividad";
+        cabecera.style.borderLeftColor = grupo.color;
+        cabecera.textContent = `${grupo.icono} ${grupo.titulo}`;
+        lista.appendChild(cabecera);
+        grupo.items.forEach((actividad) => {
+            const item = document.createElement("li");
+            item.textContent = `${actividad.inicio || actividad.fin ? `${actividad.inicio || "--:--"} - ${actividad.fin || "--:--"} · ` : ""}${actividad.texto}`;
+            lista.appendChild(item);
+        });
+    });
+}
+
+function imprimirFichaTurno() {
+    if (!cambioTurnoActivo) return;
+    const escapar = (texto) => String(texto ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const usuarios = [...document.querySelectorAll("#listaFichaAtencion .tarjeta-atencion")]
+        .map((el) => `<div class="usuario"><strong>${escapar(el.children[0]?.textContent)}</strong><span>${escapar(el.children[1]?.textContent)}</span></div>`).join("")
+        || '<p class="vacio">Sin usuarios asignados.</p>';
+    const cargoFicha = reglasPorEmpleado[cambioTurnoActivo.empleado]?.cargo || "Otros";
+    const bloquesActividades = agruparResponsabilidadesPorFranja(cargoFicha, document.getElementById("nuevoTurnoIndividual")?.value).map((grupo) => `
+<div class="franja" style="border-color:${grupo.color};background:${grupo.fondo}">
+<div class="franja-titulo" style="background:${grupo.color}">${grupo.icono} ${escapar(grupo.titulo)}</div>
+${grupo.items.map((a) => `<div class="actividad"><span class="hora" style="color:${grupo.color}">${escapar(a.inicio) || "--:--"} – ${escapar(a.fin) || "--:--"}</span><span>${escapar(a.texto)}</span></div>`).join("")}
+</div>`).join("") || '<p class="vacio">Sin responsabilidades definidas.</p>';
+    const campo = (id) => document.getElementById(id);
+    const opcion = (id) => campo(id)?.selectedOptions?.[0]?.textContent || campo(id)?.value || "";
+    const ventana = window.open("", "_blank", "width=800,height=900");
+    if (!ventana) {
+        alert("El navegador ha bloqueado la ventana de impresión. Permite las ventanas emergentes.");
+        return;
+    }
+    ventana.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Ficha de atención</title>
+<style>
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:"Segoe UI",Arial,sans-serif;margin:0;padding:24px;color:#0f172a;font-size:13px}
+.cabecera{background:linear-gradient(135deg,#1d4ed8,#0891b2);color:#fff;border-radius:14px;padding:16px 20px;margin-bottom:16px}
+.cabecera h1{margin:0 0 4px;font-size:22px}.cabecera p{margin:0;opacity:.92}
+h2{font-size:14px;margin:18px 0 8px;color:#1d4ed8;border-bottom:2px solid #dbeafe;padding-bottom:4px}
+.datos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.datos div{background:#f8fafc;border:1px solid #dbeafe;border-radius:10px;padding:8px 10px;font-weight:600}
+.datos small{display:block;color:#64748b;font-weight:400;font-size:11px;margin-bottom:2px}
+.nota{margin:8px 0 0}
+.usuario{display:flex;flex-direction:column;gap:2px;padding:6px 10px;margin-bottom:5px;border-left:4px solid #2563eb;background:#f8fafc;border-radius:0 8px 8px 0}
+.usuario span{color:#475569}
+.franja{border:1px solid;border-radius:12px;margin-bottom:10px;overflow:hidden;page-break-inside:avoid}
+.franja-titulo{color:#fff;font-weight:700;padding:5px 12px}
+.actividad{display:flex;gap:12px;padding:6px 12px;border-top:1px solid rgba(15,23,42,.08)}
+.hora{font-weight:700;min-width:110px;font-variant-numeric:tabular-nums}
+.vacio{color:#64748b;font-style:italic}
+.pie{margin-top:20px;display:flex;justify-content:space-between;color:#64748b;font-size:11px}
+</style></head><body>
+<div class="cabecera"><h1>Ficha de atención</h1><p>${escapar(campo("detalleCambioTurno")?.textContent)}</p></div>
+<h2>Asignación</h2><div class="datos"><div><small>Turno</small>${escapar(opcion("nuevoTurnoIndividual"))}</div><div><small>Unidad</small>${escapar(opcion("unidadCambioTurno"))}</div><div><small>Horario</small>${escapar(campo("horarioManualCambioTurno")?.value) || "—"}</div></div>
+<p class="nota"><strong>Observación:</strong> ${escapar(campo("observacionCambioTurno")?.value) || "—"}</p><p class="nota"><strong>Ordenado por:</strong> ${escapar(campo("ordenadoPorCambioTurno")?.value) || "—"}</p>
+<h2>${escapar(campo("resumenFichaAtencion")?.textContent)}</h2>${usuarios}
+<h2>Actividades por franja horaria · ${escapar(cargoFicha)}</h2>${bloquesActividades}
+<div class="pie"><span>Organizador de Turnos</span><span>Impreso el ${escapar(new Date().toLocaleString("es-ES"))}</span></div>
+</body></html>`);
+    ventana.document.close();
+    ventana.focus();
+    ventana.print();
+}
+document.getElementById("imprimirFichaTurno")?.addEventListener("click", imprimirFichaTurno);
+
 function renderizarFichaAtencion(unidad, turno) {
+    renderizarResponsabilidadesFicha();
     const lista = document.getElementById("listaFichaAtencion");
     const resumen = document.getElementById("resumenFichaAtencion");
     if (!lista || !resumen) return;
@@ -5433,8 +5989,7 @@ function abrirEditorCambioTurno(empleado, fecha) {
     }
 
     if (horarioManualCambioTurno) {
-        const claveHorario = claveCambioTurno(empleado, fecha);
-        horarioManualCambioTurno.value = horariosManualesTurnos[claveHorario] || obtenerHorarioFormatoTurno(asignacion.turnos[indiceFecha]);
+        horarioManualCambioTurno.value = horarioManualAplicable(asignacion, fecha) || obtenerHorarioFormatoTurno(asignacion.turnos[indiceFecha]);
     }
 
     const detalleExistente = detallesCambiosManuales[claveCambioTurno(empleado, fecha)];
@@ -5477,6 +6032,7 @@ function renderizarSugerenciasCobertura(empleadoObjetivo, fecha, indiceFecha, tu
     const salidaSolicitada = obtenerHoraSalida(turnoSolicitado);
     const candidatos = asignacionesActuales
         .filter((item) => item.empleado !== empleadoObjetivo)
+        .filter((item) => profesionPermitidaEnUnidad(item.unidad, item.regla))
         .filter((item) => (!obtenerProfesionExclusivaPorTurno(turnoSolicitado) || turnoCompatibleConProfesion(item.regla, turnoSolicitado)) &&
             (!obtenerReglasAplicables(item.regla).respetarPuesto.activa ||
                 turnoPermitidoParaEmpleado(item.unidad, item.regla, turnoSolicitado)))
@@ -5490,15 +6046,15 @@ function renderizarSugerenciasCobertura(empleadoObjetivo, fecha, indiceFecha, tu
             const capacidadSuficiente = item.porcentaje >= (objetivo?.porcentaje || 100);
             return { item, turnoActual, libre, mismaUnidad, mismaHoraSalida, capacidadSuficiente, conflicto };
         })
-        .filter((candidato) => !candidato.conflicto)
+        .filter((candidato) => candidato.libre && !candidato.conflicto)
         .sort((a, b) => Number(b.libre) - Number(a.libre) || Number(b.mismaHoraSalida) - Number(a.mismaHoraSalida) || Number(b.mismaUnidad) - Number(a.mismaUnidad) || Number(b.capacidadSuficiente) - Number(a.capacidadSuficiente));
 
     if (!candidatos.length) {
-        listaSugerenciasCobertura.textContent = "No hay candidatos libres sin conflicto para este día.";
+        listaSugerenciasCobertura.textContent = "No hay personal libre disponible para este día.";
         return;
     }
 
-    candidatos.slice(0, 6).forEach(({ item, turnoActual, libre, mismaUnidad, mismaHoraSalida }) => {
+    candidatos.slice(0, 3).forEach(({ item, turnoActual, libre, mismaUnidad, mismaHoraSalida }) => {
         const boton = document.createElement("button");
         boton.type = "button";
         boton.className = "sugerencia-cobertura";
@@ -5697,6 +6253,11 @@ function guardarCambioTurnoIndividual() {
     }
 
     const unidadFinal = unidadSeleccionada || asignacion?.unidadesPorDia?.[indiceFecha] || asignacion?.unidad;
+    if (asignacion && !["Descanso", "Libre", "Vacaciones"].includes(nuevoTurnoIndividual.value) &&
+        !profesionPermitidaEnUnidad(unidadFinal, asignacion.regla)) {
+        alert(`La profesión de ${empleado} no está permitida en ${unidadFinal}.`);
+        return;
+    }
     const ocupante = obtenerOcupanteRolUnidad(unidadFinal, nuevoTurnoIndividual.value, indiceFecha, [empleado]);
     if (ocupante && !confirm(`${ocupante} ya tiene ${nuevoTurnoIndividual.value} en ${unidadFinal} ese día. ¿Asignarlo igualmente a ${empleado}?`)) return;
 
@@ -6065,7 +6626,7 @@ function mostrarTurnosIndividuales() {
 
         const turno = asignacion.turnos[indice];
         const datos = catalogo.find((item) => item.codigo === turno);
-        const horario = horariosManualesTurnos[claveCambioTurno(empleado, fecha.valor)] || datos?.horario || "";
+        const horario = horarioManualAplicable(asignacion, fecha.valor) || datos?.horario || "";
         const intervalo = obtenerIntervaloTurno(turno, asignacion.regla, 0);
         if (datos && turno !== "Vacaciones") diasTrabajados++;
         if (intervalo) minutos += intervalo.fin - intervalo.inicio;
@@ -6117,7 +6678,7 @@ function mostrarTurnosIndividuales() {
             const fecha = fechasPeriodoActual[indice];
             const turno = asignacion.turnos[indice];
             const datos = catalogo.find((item) => item.codigo === turno);
-            const horario = horariosManualesTurnos[claveCambioTurno(empleado, fecha.valor)] || datos?.horario || "";
+            const horario = horarioManualAplicable(asignacion, fecha.valor) || datos?.horario || "";
             const celda = document.createElement("div");
             celda.className = "celda-calendario-impresion";
             const dia = document.createElement("small");
@@ -6191,10 +6752,10 @@ function establecerPeriodoActual() {
 
 // Evita que el navegador restaure fechas antiguas al recargar o volver a la pestaña.
 window.addEventListener("pageshow", () => {
-    if (!fechasPeriodoManuales) establecerPeriodoActual();
+    if (!fechasPeriodoManuales && !asignacionesActuales.length) establecerPeriodoActual();
 });
 document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !fechasPeriodoManuales) establecerPeriodoActual();
+    if (!document.hidden && !fechasPeriodoManuales && !asignacionesActuales.length) establecerPeriodoActual();
 });
 
 function generarTurnosDesdeBoton(profesionSolicitada = cargoFiltroActual, alCompletar = null) {
@@ -6240,3 +6801,432 @@ function inicializarValores() {
 }
 
 inicializarValores();
+
+
+const STORAGE_REGLAS_ROL_KEY = "reglasGeneralesPorRol";
+
+function cargarReglasPorRol() {
+    try {
+        const datos = JSON.parse(localStorage.getItem(STORAGE_REGLAS_ROL_KEY) || "[]");
+        return Array.isArray(datos) ? datos : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+let reglasPorRol = cargarReglasPorRol();
+
+// "Mañana y tarde" (o sin franja elegida) abarca todo; una franja concreta solo muestra lo suyo y lo de ambas.
+function franjaCoincide(franjaRegla, franjaVista) {
+    if (!franjaVista || franjaVista === "Mañana y tarde" || franjaRegla === "Mañana y tarde") return true;
+    return franjaRegla === franjaVista;
+}
+
+function franjaDeRol(rol) {
+    const tipo = clasificarTurno(rol);
+    if (tipo === "mañanas") return "Mañana";
+    if (tipo === "tardes") return "Tarde";
+    return "";
+}
+let indiceEdicionReglaRol = null;
+
+function terminarEdicionReglaRol() {
+    indiceEdicionReglaRol = null;
+    ["reglaRolTexto", "reglaRolInicio", "reglaRolFin"].forEach((id) => { document.getElementById(id).value = ""; });
+    document.getElementById("guardarReglaRol").textContent = "Añadir regla";
+    document.getElementById("cancelarEdicionReglaRol").hidden = true;
+}
+
+function iniciarEdicionReglaRol(indice) {
+    const regla = reglasPorRol[indice];
+    if (!regla) return;
+    indiceEdicionReglaRol = indice;
+    const selector = document.getElementById("reglaRolCodigo");
+    if (![...selector.options].some((o) => o.value === regla.rol)) {
+        const opcion = document.createElement("option");
+        opcion.value = regla.rol;
+        opcion.textContent = regla.rol;
+        selector.appendChild(opcion);
+    }
+    selector.value = regla.rol;
+    document.getElementById("reglaRolFranja").value = regla.franja;
+    document.getElementById("reglaRolTexto").value = regla.texto;
+    document.getElementById("reglaRolInicio").value = regla.inicio || "";
+    document.getElementById("reglaRolFin").value = regla.fin || "";
+    document.getElementById("guardarReglaRol").textContent = "Guardar corrección";
+    document.getElementById("cancelarEdicionReglaRol").hidden = false;
+    document.getElementById("reglaRolTexto").focus();
+    refrescarResponsabilidadesDeRol?.();
+    renderizarReglasPorRol();
+}
+
+function renderizarReglasPorRol() {
+    const selector = document.getElementById("reglaRolCodigo");
+    const lista = document.getElementById("listaReglasRol");
+    if (!selector || !lista) return;
+    const seleccionado = selector.value;
+    const codigos = [...new Set([...catalogoTurnos, ...rolesPersonalizadosGuardados].map((turno) => turno.codigo))]
+        .filter((codigo) => codigo && !["Descanso", "Vacaciones", "Libre"].includes(codigo));
+    selector.innerHTML = "";
+    codigos.forEach((codigo) => {
+        const opcion = document.createElement("option");
+        opcion.value = codigo;
+        opcion.textContent = codigo;
+        selector.appendChild(opcion);
+    });
+    if (codigos.includes(seleccionado)) selector.value = seleccionado;
+
+    lista.innerHTML = "";
+    if (!reglasPorRol.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "Aún no hay reglas por rol.";
+        lista.appendChild(vacio);
+    }
+    const franjaVista = document.getElementById("reglaRolFranja")?.value || "";
+    const visibles = reglasPorRol.filter((regla) => franjaCoincide(regla.franja, franjaVista));
+    if (reglasPorRol.length && !visibles.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = `No hay reglas para la franja ${franjaVista.toLowerCase()}.`;
+        lista.appendChild(vacio);
+    }
+    reglasPorRol.forEach((regla, indice) => {
+        if (!franjaCoincide(regla.franja, franjaVista)) return;
+        const item = document.createElement("li");
+        const etiqueta = document.createElement("strong");
+        etiqueta.textContent = `${regla.rol} · ${regla.franja}${regla.inicio || regla.fin ? ` · ${regla.inicio || "--:--"} - ${regla.fin || "--:--"}` : ""}`;
+        const texto = document.createElement("span");
+        texto.textContent = regla.texto;
+        const eliminar = document.createElement("button");
+        eliminar.type = "button";
+        eliminar.className = "boton boton-peligro boton-actividad";
+        eliminar.textContent = "Eliminar";
+        eliminar.setAttribute("aria-label", `Eliminar regla de ${regla.rol}`);
+        const editar = document.createElement("button");
+        editar.type = "button";
+        editar.className = "boton boton-secundario boton-actividad";
+        editar.textContent = "Corregir";
+        editar.setAttribute("aria-label", `Corregir regla de ${regla.rol}`);
+        editar.addEventListener("click", () => iniciarEdicionReglaRol(indice));
+        eliminar.addEventListener("click", () => {
+            if (indiceEdicionReglaRol === indice) terminarEdicionReglaRol();
+            else if (indiceEdicionReglaRol !== null && indiceEdicionReglaRol > indice) indiceEdicionReglaRol--;
+            reglasPorRol.splice(indice, 1);
+            localStorage.setItem(STORAGE_REGLAS_ROL_KEY, JSON.stringify(reglasPorRol));
+            renderizarReglasPorRol();
+        });
+        item.classList.toggle("regla-en-edicion", indiceEdicionReglaRol === indice);
+        item.append(etiqueta, texto, editar, eliminar);
+        lista.appendChild(item);
+    });
+}
+
+document.getElementById("formReglaRol")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    const rol = document.getElementById("reglaRolCodigo").value;
+    const franja = document.getElementById("reglaRolFranja").value;
+    const entrada = document.getElementById("reglaRolTexto");
+    const texto = entrada.value.trim();
+    const inicio = document.getElementById("reglaRolInicio");
+    const fin = document.getElementById("reglaRolFin");
+    if (!rol || !texto) return;
+    if (inicio.value && fin.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+    if (indiceEdicionReglaRol !== null) {
+        reglasPorRol[indiceEdicionReglaRol] = { rol, franja, texto, inicio: inicio.value, fin: fin.value };
+        localStorage.setItem(STORAGE_REGLAS_ROL_KEY, JSON.stringify(reglasPorRol));
+        terminarEdicionReglaRol();
+        renderizarReglasPorRol();
+        return;
+    }
+    if (reglasPorRol.some((r) => r.rol === rol && r.franja === franja && r.texto.toLowerCase() === texto.toLowerCase() && (r.inicio || "") === inicio.value && (r.fin || "") === fin.value)) {
+        entrada.value = "";
+        return;
+    }
+    reglasPorRol.push({ rol, franja, texto, inicio: inicio.value, fin: fin.value });
+    inicio.value = "";
+    fin.value = "";
+    localStorage.setItem(STORAGE_REGLAS_ROL_KEY, JSON.stringify(reglasPorRol));
+    entrada.value = "";
+    renderizarReglasPorRol();
+});
+document.getElementById("cancelarEdicionReglaRol")?.addEventListener("click", () => {
+    terminarEdicionReglaRol();
+    renderizarReglasPorRol();
+});
+document.getElementById("principal-tab-reglas")?.addEventListener("click", renderizarReglasPorRol);
+renderizarReglasPorRol();
+
+
+const STORAGE_PALABRAS_CLAVE_KEY = "palabrasClaveRoles";
+
+function cargarPalabrasClave() {
+    try {
+        const datos = JSON.parse(localStorage.getItem(STORAGE_PALABRAS_CLAVE_KEY) || "[]");
+        return Array.isArray(datos) ? datos : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+let palabrasClaveRoles = cargarPalabrasClave();
+
+function renderizarPalabrasClave() {
+    const selector = document.getElementById("palabraClaveRol");
+    const lista = document.getElementById("listaPalabrasClave");
+    if (!selector || !lista) return;
+    const seleccionado = selector.value;
+    const codigos = [...new Set([...catalogoTurnos, ...rolesPersonalizadosGuardados].map((turno) => turno.codigo))]
+        .filter((codigo) => codigo && !["Descanso", "Vacaciones", "Libre"].includes(codigo));
+    selector.innerHTML = "";
+    codigos.forEach((codigo) => {
+        const opcion = document.createElement("option");
+        opcion.value = codigo;
+        opcion.textContent = codigo;
+        selector.appendChild(opcion);
+    });
+    if (codigos.includes(seleccionado)) selector.value = seleccionado;
+
+    lista.innerHTML = "";
+    if (!palabrasClaveRoles.length) {
+        const vacio = document.createElement("li");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "Aún no hay palabras clave.";
+        lista.appendChild(vacio);
+    }
+    palabrasClaveRoles.forEach((par, indice) => {
+        const item = document.createElement("li");
+        const etiqueta = document.createElement("strong");
+        etiqueta.textContent = `${par.a} ↔ ${par.b}`;
+        const detalle = document.createElement("span");
+        detalle.textContent = `${par.rol}${par.inicio || par.fin ? ` · ${par.inicio || "--:--"} - ${par.fin || "--:--"}` : ""}`;
+        const eliminar = document.createElement("button");
+        eliminar.type = "button";
+        eliminar.className = "boton boton-peligro boton-actividad";
+        eliminar.textContent = "Eliminar";
+        eliminar.setAttribute("aria-label", `Eliminar ${par.a} y ${par.b}`);
+        eliminar.addEventListener("click", () => {
+            palabrasClaveRoles.splice(indice, 1);
+            localStorage.setItem(STORAGE_PALABRAS_CLAVE_KEY, JSON.stringify(palabrasClaveRoles));
+            renderizarPalabrasClave();
+        });
+        item.append(etiqueta, detalle, eliminar);
+        lista.appendChild(item);
+    });
+}
+
+document.getElementById("formPalabraClave")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    const a = document.getElementById("palabraClaveA");
+    const b = document.getElementById("palabraClaveB");
+    const rol = document.getElementById("palabraClaveRol").value;
+    const inicio = document.getElementById("palabraClaveInicio");
+    const fin = document.getElementById("palabraClaveFin");
+    const valorA = a.value.trim();
+    const valorB = b.value.trim();
+    if (!valorA || !valorB || !rol) return;
+    if (inicio.value && fin.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+    const igual = (x, y) => x.toLowerCase() === y.toLowerCase();
+    if (!palabrasClaveRoles.some((p) => igual(p.a, valorA) && igual(p.b, valorB) && p.rol === rol && (p.inicio || "") === inicio.value && (p.fin || "") === fin.value)) {
+        palabrasClaveRoles.push({ a: valorA, b: valorB, rol, inicio: inicio.value, fin: fin.value });
+        localStorage.setItem(STORAGE_PALABRAS_CLAVE_KEY, JSON.stringify(palabrasClaveRoles));
+    }
+    [a, b, inicio, fin].forEach((campo) => { campo.value = ""; });
+    renderizarPalabrasClave();
+});
+document.getElementById("principal-tab-reglas")?.addEventListener("click", renderizarPalabrasClave);
+renderizarPalabrasClave();
+
+
+function mostrarResponsabilidadesDeRol(selectorId, contenedorId, franja = "") {
+    const selector = document.getElementById(selectorId);
+    const contenedor = document.getElementById(contenedorId);
+    if (!selector || !contenedor) return;
+    contenedor.innerHTML = "";
+    const rol = selector.value;
+    if (!rol) return;
+    const cargoExclusivo = obtenerProfesionExclusivaPorTurno(rol);
+    const cargos = cargoExclusivo ? [cargoExclusivo] : Object.keys(RESPONSABILIDADES_POR_CARGO);
+    const franjaActiva = FRANJAS_ACTIVIDAD.find((f) => f.titulo === franja);
+    const titulo = document.createElement("small");
+    const sufijo = franjaActiva ? ` · ${franjaActiva.titulo.toLowerCase()}` : "";
+    titulo.textContent = cargoExclusivo
+        ? `Responsabilidades del rol ${rol} (${cargoExclusivo})${sufijo}`
+        : `Responsabilidades existentes para el rol ${rol} (rol compartido)${sufijo}`;
+    contenedor.appendChild(titulo);
+    cargos.forEach((cargo) => {
+        const responsabilidades = obtenerResponsabilidadesActivas(cargo)
+            .map((texto) => ({ texto, horario: obtenerHorarioResponsabilidad(cargo, texto) }))
+            .filter(({ horario }) => !franjaActiva || !horario.inicio || (horario.inicio >= franjaActiva.desde && horario.inicio < franjaActiva.hasta))
+            .sort((x, y) => (x.horario.inicio || franjaActiva?.inicioTurno || "").localeCompare(y.horario.inicio || franjaActiva?.inicioTurno || ""));
+        if (!responsabilidades.length && !cargoExclusivo) return;
+        if (!cargoExclusivo) {
+            const subtitulo = document.createElement("strong");
+            subtitulo.textContent = cargo;
+            contenedor.appendChild(subtitulo);
+        }
+        const lista = document.createElement("ul");
+        if (!responsabilidades.length) {
+            const vacio = document.createElement("li");
+            vacio.textContent = "Sin responsabilidades definidas.";
+            lista.appendChild(vacio);
+        }
+        responsabilidades.forEach(({ texto, horario }) => {
+            const item = document.createElement("li");
+            const inicio = horario.inicio || franjaActiva?.inicioTurno || "";
+            item.textContent = `${inicio || horario.fin ? `${inicio || "--:--"} - ${horario.fin || "--:--"} · ` : ""}${texto}`;
+            lista.appendChild(item);
+        });
+        contenedor.appendChild(lista);
+    });
+}
+
+function refrescarResponsabilidadesDeRol() {
+    mostrarResponsabilidadesDeRol("reglaRolCodigo", "responsabilidadesRolRegla", document.getElementById("reglaRolFranja")?.value);
+    mostrarResponsabilidadesDeRol("palabraClaveRol", "responsabilidadesRolPalabra");
+}
+
+// Al elegir el rol (M1, T1…) la franja se ajusta sola y la vista muestra solo esa franja.
+document.getElementById("reglaRolCodigo")?.addEventListener("change", (evento) => {
+    const franja = franjaDeRol(evento.target.value);
+    const selectorFranja = document.getElementById("reglaRolFranja");
+    if (franja && selectorFranja) selectorFranja.value = franja;
+    renderizarReglasPorRol();
+    refrescarResponsabilidadesDeRol();
+});
+document.getElementById("reglaRolFranja")?.addEventListener("change", () => {
+    renderizarReglasPorRol();
+    refrescarResponsabilidadesDeRol();
+});
+document.getElementById("palabraClaveRol")?.addEventListener("change", refrescarResponsabilidadesDeRol);
+document.getElementById("principal-tab-reglas")?.addEventListener("click", refrescarResponsabilidadesDeRol);
+refrescarResponsabilidadesDeRol();
+
+
+let modoDialogoResponsabilidades = "habilitar";
+
+function renderizarDialogoResponsabilidades() {
+    const contenedor = document.getElementById("listadoDlgResponsabilidades");
+    if (!contenedor) return;
+    const eliminar = modoDialogoResponsabilidades === "eliminar";
+    document.getElementById("eliminarDlgSeleccionadas").hidden = !eliminar;
+    document.querySelectorAll(".subpestana-dlg").forEach((p) => p.classList.toggle("active", p.dataset.dlg === modoDialogoResponsabilidades));
+    contenedor.innerHTML = "";
+    let hay = false;
+    Object.keys(RESPONSABILIDADES_POR_CARGO).forEach((cargo) => {
+        const lista = obtenerResponsabilidadesCargo(cargo);
+        if (!lista.length) return;
+        hay = true;
+        const titulo = document.createElement("h4");
+        titulo.textContent = cargo;
+        const ul = document.createElement("ul");
+        ul.className = "lista-responsabilidades";
+        lista.forEach((texto) => {
+            const item = document.createElement("li");
+            const label = document.createElement("label");
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            if (eliminar) {
+                check.dataset.cargo = cargo;
+                check.value = texto;
+                label.append(check, ` ${texto}`);
+            } else {
+                check.checked = !responsabilidadDeshabilitada(cargo, texto);
+                check.setAttribute("aria-label", `Habilitar ${texto}`);
+                check.addEventListener("change", () => {
+                    establecerResponsabilidadDeshabilitada(cargo, texto, !check.checked);
+                    item.classList.toggle("responsabilidad-deshabilitada", !check.checked);
+                    refrescarResponsabilidades();
+                });
+                item.classList.toggle("responsabilidad-deshabilitada", !check.checked);
+                label.append(check, ` ${texto}${textoHorarioResponsabilidad(obtenerHorarioResponsabilidad(cargo, texto))}`);
+            }
+            item.appendChild(label);
+            ul.appendChild(item);
+        });
+        contenedor.append(titulo, ul);
+    });
+    if (!hay) {
+        const vacio = document.createElement("p");
+        vacio.className = "responsabilidad-vacia";
+        vacio.textContent = "No hay responsabilidades creadas.";
+        contenedor.appendChild(vacio);
+    }
+}
+
+document.getElementById("abrirListadoResponsabilidades")?.addEventListener("click", () => {
+    modoDialogoResponsabilidades = "habilitar";
+    renderizarDialogoResponsabilidades();
+    document.getElementById("dialogoResponsabilidades")?.showModal();
+});
+document.querySelectorAll(".subpestana-dlg").forEach((pestana) => {
+    pestana.addEventListener("click", () => {
+        modoDialogoResponsabilidades = pestana.dataset.dlg;
+        renderizarDialogoResponsabilidades();
+    });
+});
+document.getElementById("cerrarDlgResponsabilidades")?.addEventListener("click", () => document.getElementById("dialogoResponsabilidades")?.close());
+document.getElementById("eliminarDlgSeleccionadas")?.addEventListener("click", () => {
+    const marcadas = [...document.querySelectorAll("#listadoDlgResponsabilidades input:checked")];
+    if (!marcadas.length) return alert("Marca al menos una responsabilidad.");
+    if (!confirm(`¿Eliminar ${marcadas.length} responsabilidad(es)?`)) return;
+    const porCargo = {};
+    marcadas.forEach((c) => (porCargo[c.dataset.cargo] ||= []).push(c.value));
+    Object.entries(porCargo).forEach(([cargo, textos]) => {
+        textos.forEach((texto) => {
+            guardarHorarioResponsabilidad(cargo, texto, null);
+            establecerResponsabilidadDeshabilitada(cargo, texto, false);
+        });
+        guardarResponsabilidadesCargo(cargo, obtenerResponsabilidadesCargo(cargo).filter((t) => !textos.includes(t)));
+    });
+    refrescarResponsabilidades();
+    renderizarDialogoResponsabilidades();
+});
+
+
+const STORAGE_APARTADOS_OCULTOS_KEY = "apartadosReglasOcultos";
+const APARTADOS_REGLAS = [
+    { id: "excepciones", titulo: "Excepciones por contrato", selectores: [".selector-contrato-reglas"] },
+    { id: "base", titulo: "Reglas base", selectores: ["#introReglasBase", "#tablaReglasBase"] },
+    { id: "rol", titulo: "Reglas por rol y franja", selectores: ["#bloqueReglasPorRol"] },
+    { id: "puestos", titulo: "Puestos requeridos", selectores: ["#bloquePuestosRequeridos"] },
+    { id: "parejas", titulo: "Parejas de turno", selectores: ["#bloqueParejas"] },
+    { id: "dias", titulo: "Días por rol", selectores: ["#bloqueDiasRol"] },
+    { id: "unidades", titulo: "Unidades y roles", selectores: [".configuracion-unidades"] },
+    { id: "usuarios", titulo: "Ingresar usuarios", selectores: ["#bloqueIngresoUsuarios"] }
+];
+
+function iniciarApartadosReglas() {
+    const barra = document.getElementById("barraApartadosReglas");
+    if (!barra) return;
+    let ocultos;
+    try {
+        ocultos = new Set(JSON.parse(localStorage.getItem(STORAGE_APARTADOS_OCULTOS_KEY) || "[]"));
+    } catch (error) {
+        ocultos = new Set();
+    }
+    APARTADOS_REGLAS.forEach((apartado) => {
+        const boton = document.createElement("button");
+        boton.type = "button";
+        boton.className = "pestana-reglas";
+        boton.textContent = apartado.titulo;
+        const aplicar = () => {
+            const visible = !ocultos.has(apartado.id);
+            boton.classList.toggle("active", visible);
+            boton.setAttribute("aria-pressed", String(visible));
+            boton.title = visible ? "Clic para ocultar" : "Clic para mostrar";
+            apartado.selectores.forEach((selector) => {
+                document.querySelectorAll(`#principal-reglas ${selector}`).forEach((el) => el.classList.toggle("apartado-oculto", !visible));
+            });
+        };
+        boton.addEventListener("click", () => {
+            if (ocultos.has(apartado.id)) ocultos.delete(apartado.id);
+            else ocultos.add(apartado.id);
+            localStorage.setItem(STORAGE_APARTADOS_OCULTOS_KEY, JSON.stringify([...ocultos]));
+            aplicar();
+        });
+        aplicar();
+        barra.appendChild(boton);
+    });
+}
+iniciarApartadosReglas();

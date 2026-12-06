@@ -652,6 +652,34 @@ textarea {
     box-sizing: border-box;
 }
 
+.cobertura-profesiones {
+    margin-top: 20px;
+}
+
+.cobertura-profesiones-unidad {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid #dbe3f0;
+    border-radius: 10px;
+}
+
+.cobertura-profesiones-unidad legend {
+    font-weight: 700;
+}
+
+.cobertura-profesion-opcion {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.cobertura-profesion-opcion input {
+    width: auto;
+    flex-shrink: 0;
+}
+
 .lista-vacia {
     grid-column: 1 / -1;
     color: #64748b;
@@ -3136,4 +3164,341 @@ select:focus {
     flex-wrap: wrap;
     gap: 10px;
     margin: 10px 0;
+}
+
+.form-responsabilidad {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.form-responsabilidad input {
+    flex: 1;
+}
+
+.lista-responsabilidades {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.lista-responsabilidades li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+}
+
+.lista-responsabilidades .responsabilidad-vacia {
+    color: #64748b;
+    justify-content: center;
+}
+
+/* Ficha de atención compacta */
+.modal-cambio-turno {
+    width: min(620px, 100%);
+}
+
+.fila-cambio-turno {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr;
+    gap: 8px;
+}
+
+.fila-cambio-turno .campo label {
+    font-size: 0.78rem;
+}
+
+.fila-cambio-turno select,
+.fila-cambio-turno input {
+    padding: 6px 8px;
+    font-size: 0.85rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.responsabilidades-ficha {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px dashed #cbd5e1;
+}
+
+.responsabilidades-ficha h5 {
+    margin: 0 0 4px;
+    font-size: 0.85rem;
+    color: #0f172a;
+}
+
+.responsabilidades-ficha ul {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 0.84rem;
+    color: #334155;
+}
+
+.modal-cambio-turno .boton,
+.modal-cambio-turno .modal-actions .boton {
+    padding: 6px 12px;
+    font-size: 0.85rem;
+}
+
+.modal-cambio-turno .modal-actions {
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.modal-cambio-turno .sugerencia-cobertura {
+    padding: 5px 10px;
+    font-size: 0.84rem;
+}
+
+@media (max-width: 560px) {
+    .fila-cambio-turno {
+        grid-template-columns: 1fr;
+    }
+}
+
+.lista-responsabilidades li {
+    flex-wrap: wrap;
+}
+
+.lista-responsabilidades li > span {
+    flex: 1 1 200px;
+}
+
+.acciones-responsabilidad {
+    display: flex;
+    gap: 6px;
+}
+
+.boton-actividad,
+.acciones-responsabilidad .boton {
+    padding: 4px 10px;
+    font-size: 0.8rem;
+}
+
+.acciones-responsabilidad .boton:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.horas-responsabilidad {
+    display: flex;
+    gap: 8px;
+    font-size: 0.78rem;
+    color: #475569;
+}
+
+.horas-responsabilidad label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.horas-responsabilidad input[type="time"],
+.form-responsabilidad input[type="time"] {
+    padding: 3px 6px;
+    font-size: 0.82rem;
+    width: auto;
+}
+
+.hora-nueva-responsabilidad {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78rem;
+    color: #475569;
+}
+
+.form-responsabilidad {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.form-regla-rol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.form-regla-rol input[type="text"] {
+    flex: 1 1 220px;
+}
+
+.lista-reglas-rol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+}
+
+.lista-reglas-rol li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+}
+
+.lista-reglas-rol li span {
+    flex: 1;
+}
+
+.palabras-clave-roles {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.palabras-clave-roles h4 {
+    margin: 0 0 4px;
+}
+
+#quitarResponsabilidades {
+    margin-top: 10px;
+}
+
+.botones-profesion {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.botones-profesion .boton.active {
+    background: #1d4ed8;
+    color: #fff;
+}
+
+.subpestanas-responsabilidades {
+    display: flex;
+    gap: 6px;
+    margin: 10px 0;
+}
+
+.subpestana-resp {
+    border: 1px solid #bfdbfe;
+    background: #fff;
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.subpestana-resp.active {
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+.responsabilidad-deshabilitada {
+    opacity: 0.6;
+    text-decoration: line-through;
+}
+
+#listaResponsabilidadesGestion label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+#subresp-gestionar .acciones-responsabilidad {
+    margin-top: 10px;
+}
+
+.responsabilidades-rol {
+    margin: 6px 0 10px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    color: #334155;
+}
+
+.responsabilidades-rol:empty {
+    display: none;
+}
+
+.responsabilidades-rol ul {
+    margin: 4px 0 6px;
+    padding-left: 18px;
+}
+
+.ventana-responsabilidades {
+    width: min(520px, 94vw);
+    max-height: 80vh;
+    overflow-y: auto;
+    border: 1px solid #bfdbfe;
+    border-radius: 14px;
+    padding: 16px;
+}
+
+.ventana-responsabilidades::backdrop {
+    background: rgba(15, 23, 42, 0.4);
+}
+
+.ventana-responsabilidades h3,
+.ventana-responsabilidades h4 {
+    margin: 0 0 6px;
+}
+
+.ventana-responsabilidades label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.subpestana-dlg {
+    border: 1px solid #bfdbfe;
+    background: #fff;
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.subpestana-dlg.active {
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+.ventana-responsabilidades .acciones-responsabilidad {
+    margin-top: 12px;
+    justify-content: flex-end;
+}
+
+.lista-reglas-rol li.regla-en-edicion {
+    border-color: #2563eb;
+    background: #eff6ff;
+}
+
+.responsabilidades-ficha li.franja-actividad {
+    list-style: none;
+    margin: 6px 0 2px -18px;
+    padding-left: 8px;
+    border-left: 4px solid;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.apartado-oculto {
+    display: none !important;
+}
+
+.barra-apartados {
+    flex-wrap: wrap;
+    margin-bottom: 12px;
 }

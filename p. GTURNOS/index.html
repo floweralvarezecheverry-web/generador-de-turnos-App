@@ -113,6 +113,7 @@
         </div>
 
         <div id="principal-reglas" class="principal-panel" role="tabpanel" aria-labelledby="principal-tab-reglas" hidden>
+        <div id="barraApartadosReglas" class="pestanas-reglas barra-apartados" role="group" aria-label="Mostrar u ocultar apartados"></div>
         <section class="panel">
             <div class="reglas-generales-cabecera">
                 <div>
@@ -137,11 +138,11 @@
                     <span id="estadoGuardadoReglas" class="estado-guardado-reglas" aria-live="polite"></span>
                 </div>
             </div>
-            <div class="reglas-bloque-intro">
+            <div class="reglas-bloque-intro" id="introReglasBase">
                 <h3>Reglas base para todos los contratos</h3>
                 <p>Estas reglas se aplican a todo el personal salvo que exista una excepción para su tipo de contrato. Pulsa «Guardar cambios de reglas» para confirmar los valores.</p>
             </div>
-            <div class="tabla-contenedor">
+            <div class="tabla-contenedor" id="tablaReglasBase">
                 <table class="tabla-reglas-generales">
                     <thead>
                         <tr><th>Regla</th><th>Valor</th><th>Activa</th></tr>
@@ -185,6 +186,25 @@
                     </tbody>
                 </table>
             </div>
+            <section class="bloque-regla" id="bloqueReglasPorRol">
+                <h3>Reglas generales por rol y franja horaria</h3>
+                <p class="ayuda-regla">Crea reglas para un rol según el horario del día: mañana, tarde o ambas.</p>
+                <form id="formReglaRol" class="form-regla-rol" autocomplete="off">
+                    <select id="reglaRolCodigo" aria-label="Rol"></select>
+                    <select id="reglaRolFranja" aria-label="Franja horaria">
+                        <option value="Mañana">Mañana</option>
+                        <option value="Tarde">Tarde</option>
+                        <option value="Mañana y tarde">Mañana y tarde</option>
+                    </select>
+                    <label class="hora-nueva-responsabilidad">Inicio <input type="time" id="reglaRolInicio" aria-label="Hora de inicio"></label>
+                    <label class="hora-nueva-responsabilidad">Fin <input type="time" id="reglaRolFin" aria-label="Hora de fin"></label>
+                    <input type="text" id="reglaRolTexto" maxlength="160" placeholder="Ej.: no puede cubrir doble turno" aria-label="Regla">
+                    <button type="submit" class="boton boton-primario" id="guardarReglaRol">Añadir regla</button>
+                    <button type="button" class="boton boton-secundario" id="cancelarEdicionReglaRol" hidden>Cancelar</button>
+                </form>
+                <div id="responsabilidadesRolRegla" class="responsabilidades-rol" aria-live="polite"></div>
+                <ul id="listaReglasRol" class="lista-reglas-rol"></ul>
+            </section>
         </section>
         <section class="panel">
             <h2>Configuración operativa</h2>
@@ -194,11 +214,34 @@
                 <button class="pestana-reglas" type="button" role="tab" aria-selected="false" data-reglas-tab="puestos">Cobertura y planificación</button>
             </div>
             <div data-reglas-panel="puestos" hidden>
-                <section class="bloque-regla">
+                <section class="bloque-regla" id="bloquePuestosRequeridos">
                     <h3>Puestos requeridos por unidad</h3>
                     <p class="ayuda-regla">Indica cuántas personas necesita cada unidad por día. El generador respeta los descansos y límites generales; deja un campo vacío para no limitarlo.</p>
                     <div id="configuracionPuestos" class="configuracion-unidades-lista"></div>
                     <button id="guardarPuestosUnidades" class="boton boton-secundario" type="button">Guardar puestos requeridos</button>
+                    <div class="cobertura-profesiones">
+                        <h4>Profesiones permitidas por unidad</h4>
+                        <p class="ayuda-regla">Selecciona las profesiones que pueden trabajar en cada unidad. Si no marcas ninguna, se permiten todas. La asignación sigue respetando los turnos, horarios y descansos configurados; esta selección no establece cantidades mínimas.</p>
+                        <button id="abrirCoberturaProfesiones" class="boton boton-secundario" type="button" aria-expanded="false" aria-controls="panelCoberturaProfesiones">Seleccionar profesiones por unidad</button>
+                        <div id="panelCoberturaProfesiones" hidden>
+                            <div id="configuracionCoberturaProfesiones" class="configuracion-unidades-lista"></div>
+                            <button id="guardarCoberturaProfesiones" class="boton boton-primario" type="button">Guardar profesiones permitidas</button>
+                        </div>
+                    </div>
+                    <div class="palabras-clave-roles" id="bloquePalabrasClave">
+                        <h4>Palabras clave para conectar roles y horarios</h4>
+                        <p class="ayuda-regla">Relaciona una actividad con otra y con un rol, por ejemplo «colocar oxígeno» con «acostar» o «ducha» con «levantar».</p>
+                        <form id="formPalabraClave" class="form-regla-rol" autocomplete="off">
+                            <input type="text" id="palabraClaveA" maxlength="60" placeholder="Palabra clave (ej.: colocar oxígeno)" aria-label="Palabra clave">
+                            <input type="text" id="palabraClaveB" maxlength="60" placeholder="Se conecta con (ej.: acostar)" aria-label="Palabra conectada">
+                            <select id="palabraClaveRol" aria-label="Rol"></select>
+                            <label class="hora-nueva-responsabilidad">Inicio <input type="time" id="palabraClaveInicio" aria-label="Hora de inicio"></label>
+                            <label class="hora-nueva-responsabilidad">Fin <input type="time" id="palabraClaveFin" aria-label="Hora de fin"></label>
+                            <button type="submit" class="boton boton-primario">Añadir</button>
+                        </form>
+                        <div id="responsabilidadesRolPalabra" class="responsabilidades-rol" aria-live="polite"></div>
+                        <ul id="listaPalabrasClave" class="lista-reglas-rol"></ul>
+                    </div>
                 </section>
                 <section class="bloque-regla" id="bloqueParejas">
                     <h3>Parejas de turno (trabajo conjunto)</h3>
@@ -219,7 +262,7 @@
                     </div>
                     <ul id="listaParejas" class="lista-parejas"></ul>
                 </section>
-                <section class="bloque-regla">
+                <section class="bloque-regla" id="bloqueDiasRol">
                     <h3>Días por rol y empleado</h3>
                 <p class="ayuda-regla">Asigna cuántos días del periodo desempeñará un empleado un rol ya configurado. Para crear un rol nuevo, utiliza una sola vez el formulario «Gestionar rol para una unidad» de la pestaña «Unidades, turnos y roles».</p>
                 <div class="dias-rol-form">
@@ -311,7 +354,7 @@
             </details>
             <section class="nuevo-rol-unidad ingreso-usuarios" id="bloqueIngresoUsuarios">
                 <h3>Ingresar usuarios a unidades</h3>
-                <p>Crea la unidad y registra a cada usuario con su número de habitación, nombre completo y sexo.</p>
+                <p>Selecciona la unidad y registra a cada usuario con su número de habitación, nombre completo y sexo.</p>
                 <div class="nuevo-rol-unidad-grid">
                     <div class="campo">
                         <label for="usuarioUnidad">Unidad</label>
@@ -319,7 +362,6 @@
                     </div>
                 </div>
                 <div class="nuevo-rol-unidad-acciones acciones-izquierda">
-                    <button id="usuarioCrearUnidad" class="boton boton-primario" type="button">Crear unidad</button>
                     <button id="usuarioIngresar" class="boton boton-secundario" type="button" aria-expanded="false" aria-controls="formUsuarioUnidad">Ingresar usuario</button>
                 </div>
                 <div id="formUsuarioUnidad" hidden>
@@ -357,6 +399,10 @@
                             <label for="usuarioCuidados">Cuidados del paciente</label>
                             <textarea id="usuarioCuidados" rows="3" maxlength="500" placeholder="Ej.: movilización cada 3 h, dieta blanda, ayuda en el aseo..."></textarea>
                         </div>
+                        <div class="campo campo-full responsabilidades-usuario">
+                            <label>Responsabilidades sugeridas (hora de inicio y fin de la labor)</label>
+                            <div id="editorResponsabilidadesUsuario"></div>
+                        </div>
                     </div>
                     <div class="nuevo-rol-unidad-acciones">
                         <button id="usuarioGuardar" class="boton boton-primario" type="button">Guardar</button>
@@ -374,7 +420,9 @@
                     <dl id="fichaUsuarioDatos" class="ficha-usuario-datos"></dl>
                     <label for="fichaUsuarioCuidados" class="etiqueta-cuidados">Cuidados del paciente</label>
                     <textarea id="fichaUsuarioCuidados" rows="4" maxlength="500" placeholder="Sin cuidados asignados"></textarea>
-                    <button id="guardarCuidadosUsuario" class="boton boton-primario" type="button">Guardar cuidados</button>
+                    <label class="etiqueta-cuidados">Responsabilidades sugeridas</label>
+                    <div id="editorResponsabilidadesFicha"></div>
+                    <button id="guardarCuidadosUsuario" class="boton boton-primario" type="button">Guardar ficha</button>
                     <button id="cerrarFichaUsuario" class="boton boton-secundario" type="button">Cerrar</button>
                 </dialog>
             </section>
@@ -529,6 +577,7 @@
             <div class="tabs" role="tablist" aria-label="Ficha del empleado">
                 <button class="tab active" type="button" data-tab="contratacion">Contratación</button>
                 <button class="tab" type="button" data-tab="reglas">Roles</button>
+                <button class="tab" type="button" data-tab="responsabilidades">Responsabilidades</button>
             </div>
 
             <div id="tab-contratacion" class="tab-panel active">
@@ -616,6 +665,56 @@
                 </form>
             </div>
 
+            <div id="tab-responsabilidades" class="tab-panel">
+                <div class="campo">
+                    <label for="cargoResponsabilidades">Profesión</label>
+                    <div id="botonesProfesionResponsabilidades" class="botones-profesion" role="group" aria-label="Seleccionar profesión"></div>
+                    <select id="cargoResponsabilidades" hidden>
+                        <option value="Coordinador">Coordinador</option>
+                        <option value="Auxiliar">Auxiliar</option>
+                        <option value="Limpieza">Limpieza</option>
+                        <option value="Enfermero">Enfermero</option>
+                        <option value="Médico">Médico</option>
+                        <option value="Otros">Otros</option>
+                    </select>
+                </div>
+                <button id="abrirListadoResponsabilidades" type="button" class="boton boton-secundario boton-actividad">Ver listado de responsabilidades</button>
+                <dialog id="dialogoResponsabilidades" class="ventana-dias-rol ventana-responsabilidades">
+                    <h3>Responsabilidades creadas</h3>
+                    <div class="subpestanas-responsabilidades" role="tablist">
+                        <button type="button" class="subpestana-dlg active" data-dlg="habilitar">Habilitar</button>
+                        <button type="button" class="subpestana-dlg" data-dlg="eliminar">Eliminar</button>
+                    </div>
+                    <div id="listadoDlgResponsabilidades"></div>
+                    <div class="acciones-responsabilidad">
+                        <button id="eliminarDlgSeleccionadas" type="button" class="boton boton-peligro boton-actividad" hidden>Eliminar seleccionadas</button>
+                        <button id="cerrarDlgResponsabilidades" type="button" class="boton boton-secundario boton-actividad">Cerrar</button>
+                    </div>
+                </dialog>
+                <div class="subpestanas-responsabilidades" role="tablist">
+                    <button type="button" class="subpestana-resp active" data-subresp="listado">Listado</button>
+                    <button type="button" class="subpestana-resp" data-subresp="gestionar">Eliminar / deshabilitar</button>
+                </div>
+                <div id="subresp-listado">
+                <form id="formResponsabilidad" class="form-responsabilidad" autocomplete="off">
+                    <input type="text" id="nuevaResponsabilidad" placeholder="Nueva responsabilidad sugerida" aria-label="Nueva responsabilidad">
+                    <label class="hora-nueva-responsabilidad">Inicio <input type="time" id="nuevaResponsabilidadInicio" aria-label="Hora de inicio"></label>
+                    <label class="hora-nueva-responsabilidad">Fin <input type="time" id="nuevaResponsabilidadFin" aria-label="Hora de fin"></label>
+                    <button type="submit" class="boton boton-primario">Registrar</button>
+                </form>
+                <ul id="listaResponsabilidadesEditable" class="lista-responsabilidades"></ul>
+                <button id="quitarResponsabilidades" type="button" class="boton boton-peligro boton-actividad">Quitar responsabilidades</button>
+                </div>
+                <div id="subresp-gestionar" hidden>
+                    <p class="ayuda-regla">Marca las responsabilidades que quieras eliminar o deshabilitar. Las deshabilitadas se conservan pero no se sugieren ni se imprimen.</p>
+                    <ul id="listaResponsabilidadesGestion" class="lista-responsabilidades"></ul>
+                    <div class="acciones-responsabilidad">
+                        <button id="deshabilitarSeleccionadas" type="button" class="boton boton-secundario boton-actividad">Deshabilitar / habilitar</button>
+                        <button id="eliminarSeleccionadas" type="button" class="boton boton-peligro boton-actividad">Eliminar seleccionadas</button>
+                    </div>
+                </div>
+            </div>
+
             <div id="tab-reglas" class="tab-panel">
                 <div id="contenedorReglasEmpleado" class="reglas-modal"></div>
             </div>
@@ -633,20 +732,19 @@
             <h3 id="tituloCambioTurno">Ficha de atención</h3>
             <p id="detalleCambioTurno" class="detalle-cambio-turno"></p>
 
-            <div class="campo">
-                <label for="nuevoTurnoIndividual">Nuevo turno</label>
-                <select id="nuevoTurnoIndividual"></select>
-            </div>
-
-            <div class="campo">
-                <label for="unidadCambioTurno">Unidad de trabajo</label>
-                <select id="unidadCambioTurno"></select>
-            </div>
-
-            <div class="campo">
-                <label for="horarioManualCambioTurno">Horario del rol (formato usado en la aplicación)</label>
-                <input type="text" id="horarioManualCambioTurno" placeholder="07:45 - 14:45">
-                <small class="ayuda-horario-manual">Se aplica solo a este día. Deja el formato "HH:MM - HH:MM" o escribe "No trabaja".</small>
+            <div class="fila-cambio-turno">
+                <div class="campo">
+                    <label for="nuevoTurnoIndividual">Nuevo turno</label>
+                    <select id="nuevoTurnoIndividual"></select>
+                </div>
+                <div class="campo">
+                    <label for="unidadCambioTurno">Unidad de trabajo</label>
+                    <select id="unidadCambioTurno"></select>
+                </div>
+                <div class="campo">
+                    <label for="horarioManualCambioTurno">Horario del rol</label>
+                    <input type="text" id="horarioManualCambioTurno" placeholder="07:45 - 14:45" title='Solo para este día. Formato "HH:MM - HH:MM" o "No trabaja".'>
+                </div>
             </div>
 
             <div class="campo">
@@ -663,6 +761,10 @@
                 <h4>Usuarios a atender</h4>
                 <p id="resumenFichaAtencion"></p>
                 <div id="listaFichaAtencion"></div>
+                <div class="responsabilidades-ficha">
+                    <h5 id="tituloResponsabilidadesFicha">Responsabilidades sugeridas para el perfil profesional</h5>
+                    <ul id="listaResponsabilidadesFicha"></ul>
+                </div>
             </div>
 
             <div class="sugerencias-cobertura">
@@ -672,6 +774,7 @@
             </div>
 
             <div class="modal-actions">
+                <button id="imprimirFichaTurno" type="button" class="boton boton-secundario">Imprimir ficha</button>
                 <button id="borrarCambioTurno" type="button" class="boton boton-peligro">Borrar turno</button>
                 <button id="guardarCambioTurno" type="button" class="boton boton-primario">Guardar cambio</button>
             </div>
