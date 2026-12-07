@@ -1731,6 +1731,11 @@ textarea {
     color: #64748b;
 }
 
+.cuadro-detalle-linea {
+   display: block;
+   min-height: 1.25em;
+}
+
 .estado-cuadro {
     flex: 0 0 auto;
     border-radius: 999px;

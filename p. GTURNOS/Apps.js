@@ -3959,7 +3959,7 @@ function limpiarCuadroGenerado() {
     informeGenerado = false;
     if (cuadrosTurnos) cuadrosTurnos.innerHTML = "";
     if (tituloCuadro) tituloCuadro.textContent = "Aún no hay un cuadrante generado";
-    if (detalleCuadro) detalleCuadro.textContent = "Selecciona un periodo y genera los turnos para ver la planificación.";
+    if (detalleCuadro) establecerDetalleTresLineas(["1. Selecciona un periodo.", "2. Configura unidades, roles y empleados.", "3. Genera el cuadrante para ver el resumen operativo."]);
     if (estadoCuadro) {
         estadoCuadro.textContent = "Pendiente";
         estadoCuadro.className = "estado-cuadro estado-pendiente";
@@ -5624,6 +5624,54 @@ renderizarCuadrosGuardados();
 aplicarEstadoMapaAsignacion(localStorage.getItem(STORAGE_MAPA_ASIGNACION_KEY) !== "0");
 aplicarModoManual(localStorage.getItem(STORAGE_MODO_MANUAL_KEY) === "1");
 
+function establecerDetalleTresLineas(lineas) {
+    if (!detalleCuadro) return;
+    detalleCuadro.replaceChildren();
+    lineas.forEach((texto, indice) => {
+        const linea = document.createElement("span");
+        linea.className = "cuadro-detalle-linea";
+        linea.textContent = texto;
+        detalleCuadro.appendChild(linea);
+    });
+}
+
+function construirResumenTresLineas(asignaciones, fechasPeriodo, filtroUnidad, excedidos, cambiosEnPeriodo, avisosVisibles) {
+    const etiquetaUnidad = filtroUnidad === "todas" ? "Todas las unidades" : filtroUnidad;
+    const lineaPeriodo = `1. Periodo: ${fechasPeriodo[0]?.etiqueta || "-"} a ${fechasPeriodo[fechasPeriodo.length - 1]?.etiqueta || "-"} · ${asignaciones.length} empleados · ${new Set(asignaciones.map((asignacion) => asignacion.unidad)).size} unidades · ${fechasPeriodo.length} días.`;
+
+    const coberturaPorUnidad = new Map();
+    asignaciones.forEach((asignacion) => {
+        fechasPeriodo.forEach((fecha, indiceFecha) => {
+            const turno = asignacion.turnos[indiceFecha];
+            if (!turno || ["Descanso", "Libre", "Vacaciones"].includes(turno)) return;
+            const unidadDia = asignacion.unidadesPorDia?.[indiceFecha] || asignacion.unidad;
+            if (!coberturaPorUnidad.has(unidadDia)) coberturaPorUnidad.set(unidadDia, new Map());
+            const coberturaRol = coberturaPorUnidad.get(unidadDia);
+            if (!coberturaRol.has(turno)) coberturaRol.set(turno, new Set());
+            coberturaRol.get(turno).add(asignacion.empleado);
+        });
+    });
+
+    const resumenUnidades = Array.from(coberturaPorUnidad.entries()).slice(0, 5).map(([unidad, coberturaRol]) => {
+        const roles = Array.from(coberturaRol.entries()).slice(0, 6).map(([rol, empleados]) => {
+            const nombres = Array.from(empleados).slice(0, 4);
+            const extra = empleados.size > nombres.length ? ` +${empleados.size - nombres.length}` : "";
+            return `${rol}: ${nombres.join(", ")}${extra}`;
+        });
+        return `${unidad} — ${roles.join("; ") || "sin roles laborales asignados"}`;
+    });
+    const lineaCobertura = `2. ${etiquetaUnidad} · Cobertura por unidad y rol: ${resumenUnidades.join(" · ") || "sin asignaciones laborales registradas"}.`;
+
+    const incidencias = [];
+    if (avisosVisibles.length) incidencias.push(`${avisosVisibles.length} avisos del generador`);
+    if (cambiosEnPeriodo) incidencias.push(`${cambiosEnPeriodo} cambios manuales`);
+    if (excedidos.length) incidencias.push(`${excedidos.length} excedidos de horas`);
+    if (!incidencias.length) incidencias.push("sin incidencias");
+    const lineaIncidencias = `3. Incidencias: ${incidencias.join(" · ")}.`;
+
+    return [lineaPeriodo, lineaCobertura, lineaIncidencias];
+}
+
 function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
     const hayCuadroVisible = asignaciones.length > 0 && fechasPeriodo.length > 0;
     const unidades = new Set(asignaciones.map((asignacion) => asignacion.unidad));
@@ -5647,7 +5695,17 @@ function actualizarResumenCuadro(asignaciones, fechasPeriodo, filtroUnidad) {
     const avisoCobertura = avisosVisibles.length
         ? ` · Avisos del generador: ${avisosVisibles.map(([clave, dias]) => describirAvisoGeneracion(clave, dias)).join(" ")}`
         : "";
-    if (detalleCuadro) detalleCuadro.textContent = `${etiquetaUnidad} · Pulsa cualquier celda para editar un turno.${avisoHoras}${avisoCobertura}`;
+    if (detalleCuadro) {
+        establecerDetalleTresLineas(construirResumenTresLineas(
+            asignaciones,
+            fechasPeriodo,
+            filtroUnidad,
+            excedidos,
+            cambiosEnPeriodo,
+            avisosVisibles
+        ));
+        detalleCuadro.title = `${etiquetaUnidad}.${avisoHoras}${avisoCobertura}`;
+    }
     if (estadoCuadro) {
         estadoCuadro.textContent = "Generado";
         estadoCuadro.className = "estado-cuadro estado-generado";
