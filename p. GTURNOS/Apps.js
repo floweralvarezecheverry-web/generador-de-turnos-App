@@ -705,8 +705,14 @@ function cambiarPestanaEmpleado(nombrePestana) {
     if (nombrePestana === "responsabilidades") {
         cancelarEdicionFuncionResponsabilidad();
         const selectorCargo = document.getElementById("cargoResponsabilidades");
+        const selectorRol = document.getElementById("rolResponsabilidades");
         if (selectorCargo && cargoEmpleadoModal) selectorCargo.value = cargoEmpleadoModal.value;
         actualizarSelectorRolesResponsabilidades(true);
+        const reglasEmpleado = reglasPorEmpleado[empleadoActivo.nombre] || {};
+        const rolesDisponibles = obtenerRolesDeProfesion(selectorCargo?.value || "Otros");
+        const rolPreferido = [reglasEmpleado.turnoPreferido, ...(reglasEmpleado.turnosPreferidos || [])]
+            .find((rol) => rolesDisponibles.includes(rol));
+        if (selectorRol && rolPreferido) selectorRol.value = rolPreferido;
         renderizarResponsabilidadesEditables();
         renderizarGestionResponsabilidades();
     }
@@ -768,7 +774,8 @@ function inicializarReglasGenerales() {
                 }
                 reglasGenerales[clave].valor = numero;
             }
-            localStorage.setItem(STORAGE_REGLAS_GENERALES_KEY, JSON.stringify(reglasGenerales));
+            marcarReglasPendientes();
+            renderizarReglasPorContrato();
         });
     });
 }
@@ -803,11 +810,22 @@ let reglasPorContrato = cargarReglasPorContrato();
 function obtenerReglasAplicables(regla) {
     const tipo = regla?.tipoContrato || "Fijo";
     const perfil = reglasPorContrato[tipo];
-    return perfil ? { ...clonarReglasGenerales(), ...perfil } : clonarReglasGenerales();
+    const resultado = clonarReglasGenerales();
+    Object.entries(perfil || {}).forEach(([clave, excepcion]) => {
+        if (!resultado[clave] || !excepcion || excepcion.heredar === true) return;
+        resultado[clave] = { ...resultado[clave], ...excepcion };
+        delete resultado[clave].heredar;
+    });
+    return resultado;
 }
 
 function guardarReglasPorContrato() {
     localStorage.setItem(STORAGE_REGLAS_CONTRATO_KEY, JSON.stringify(reglasPorContrato));
+}
+
+function marcarReglasPendientes() {
+    const estado = document.getElementById("estadoGuardadoReglas");
+    if (estado) estado.textContent = "Cambios sin guardar.";
 }
 
 function renderizarReglasPorContrato() {
@@ -816,53 +834,116 @@ function renderizarReglasPorContrato() {
     if (!panel || !selector) return;
 
     const tipo = selector.value;
-    const reglas = reglasPorContrato[tipo] || clonarReglasGenerales();
+    const perfil = reglasPorContrato[tipo] || {};
     panel.innerHTML = "";
 
     const ayuda = document.createElement("p");
     ayuda.className = "ayuda-regla";
-    ayuda.textContent = `Estas reglas se aplicarán a todos los empleados con contrato «${tipo}».`;
+    ayuda.textContent = `Configura qué reglas hereda el contrato «${tipo}» y cuáles tienen un valor propio.`;
     panel.appendChild(ayuda);
 
     CAMPOS_REGLA_CONTRATO.forEach(([clave, etiqueta, unidad, minimo, paso]) => {
+        const guardada = perfil[clave];
+        const hereda = !guardada || guardada.heredar === true;
+        const regla = hereda ? reglasGenerales[clave] : { ...reglasGenerales[clave], ...guardada };
         const fila = document.createElement("div");
         fila.className = "regla-contrato-fila";
         fila.innerHTML = `
             <label for="contrato-${clave}">${etiqueta}</label>
             <div>
-                <input id="contrato-${clave}" type="number" min="${minimo}" step="${paso}" value="${reglas[clave]?.valor ?? reglasGenerales[clave].valor}">
+                <label class="check-inline"><input type="checkbox" data-contrato-hereda="${clave}" ${hereda ? "checked" : ""}> Usar regla base</label>
+                <input id="contrato-${clave}" type="number" min="${minimo}" step="${paso}" value="${regla.valor}" ${hereda ? "disabled" : ""}>
                 <span>${unidad}</span>
-                <label class="check-inline"><input type="checkbox" data-contrato-activa="${clave}" ${reglas[clave]?.activa !== false ? "checked" : ""}> Activa</label>
+                <label class="check-inline"><input type="checkbox" data-contrato-activa="${clave}" ${regla.activa !== false ? "checked" : ""} ${hereda ? "disabled" : ""}> Activa</label>
             </div>
         `;
         const valor = fila.querySelector(`#contrato-${clave}`);
         const activa = fila.querySelector(`[data-contrato-activa="${clave}"]`);
-        const guardar = () => {
-            const numero = Number(valor.value);
-            if (!Number.isFinite(numero) || numero < minimo) {
-                valor.value = reglas[clave]?.valor ?? reglasGenerales[clave].valor;
-                return;
+        const heredarControl = fila.querySelector(`[data-contrato-hereda="${clave}"]`);
+        const actualizar = () => {
+            const heredar = heredarControl.checked;
+            valor.disabled = heredar;
+            activa.disabled = heredar;
+            if (heredar) {
+                perfil[clave] = { heredar: true };
+            } else {
+                const numero = Number(valor.value);
+                if (!Number.isFinite(numero) || numero < minimo) {
+                    valor.value = regla.valor;
+                    marcarReglasPendientes();
+                    return;
+                }
+                perfil[clave] = { heredar: false, valor: numero, activa: activa.checked };
             }
-            reglas[clave] = { valor: numero, activa: activa.checked };
-            reglasPorContrato[tipo] = reglas;
-            guardarReglasPorContrato();
+            reglasPorContrato[tipo] = perfil;
+            marcarReglasPendientes();
         };
-        valor.addEventListener("change", guardar);
-        activa.addEventListener("change", guardar);
+        heredarControl.addEventListener("change", actualizar);
+        valor.addEventListener("change", actualizar);
+        activa.addEventListener("change", actualizar);
         panel.appendChild(fila);
     });
 
     ["vacacionesImpidenTurno", "respetarPuesto"].forEach((clave) => {
-        const fila = document.createElement("label");
-        fila.className = "check-inline regla-contrato-check";
-        fila.innerHTML = `<input type="checkbox" data-contrato-activa="${clave}" ${reglas[clave]?.activa !== false ? "checked" : ""}> ${clave === "vacacionesImpidenTurno" ? "Las vacaciones impiden asignar turno" : "Respetar puesto/cualificación"}`;
-        fila.querySelector("input").addEventListener("change", (event) => {
-            reglas[clave] = { ...(reglas[clave] || {}), activa: event.target.checked };
-            reglasPorContrato[tipo] = reglas;
-            guardarReglasPorContrato();
-        });
+        const guardada = perfil[clave];
+        const hereda = !guardada || guardada.heredar === true;
+        const regla = hereda ? reglasGenerales[clave] : { ...reglasGenerales[clave], ...guardada };
+        const fila = document.createElement("div");
+        fila.className = "regla-contrato-check";
+        fila.innerHTML = `
+            <span>${clave === "vacacionesImpidenTurno" ? "Las vacaciones impiden asignar turno" : "Respetar puesto/cualificación"}</span>
+            <label class="check-inline"><input type="checkbox" data-contrato-hereda="${clave}" ${hereda ? "checked" : ""}> Usar regla base</label>
+            <label class="check-inline"><input type="checkbox" data-contrato-activa="${clave}" ${regla.activa !== false ? "checked" : ""} ${hereda ? "disabled" : ""}> Activa</label>
+        `;
+        const heredarControl = fila.querySelector(`[data-contrato-hereda="${clave}"]`);
+        const activa = fila.querySelector(`[data-contrato-activa="${clave}"]`);
+        const actualizar = () => {
+            activa.disabled = heredarControl.checked;
+            perfil[clave] = heredarControl.checked
+                ? { heredar: true }
+                : { heredar: false, activa: activa.checked };
+            reglasPorContrato[tipo] = perfil;
+            marcarReglasPendientes();
+        };
+        heredarControl.addEventListener("change", actualizar);
+        activa.addEventListener("change", actualizar);
         panel.appendChild(fila);
     });
+}
+
+function capturarPerfilContratoDesdePanel(tipo, panel) {
+    const perfil = reglasPorContrato[tipo] || {};
+    let valido = true;
+    CAMPOS_REGLA_CONTRATO.forEach(([clave, , , minimo]) => {
+        const campo = panel.querySelector(`#contrato-${clave}`);
+        const activa = panel.querySelector(`[data-contrato-activa="${clave}"]`);
+        const hereda = panel.querySelector(`[data-contrato-hereda="${clave}"]`);
+        if (!campo || !activa || !hereda) {
+            valido = false;
+            return;
+        }
+        if (hereda.checked) {
+            perfil[clave] = { heredar: true };
+            return;
+        }
+        const numero = Number(campo.value);
+        if (!Number.isFinite(numero) || numero < minimo) {
+            valido = false;
+            return;
+        }
+        perfil[clave] = { heredar: false, valor: numero, activa: activa.checked };
+    });
+    ["vacacionesImpidenTurno", "respetarPuesto"].forEach((clave) => {
+        const activa = panel.querySelector(`[data-contrato-activa="${clave}"]`);
+        const hereda = panel.querySelector(`[data-contrato-hereda="${clave}"]`);
+        if (!activa || !hereda) {
+            valido = false;
+            return;
+        }
+        perfil[clave] = hereda.checked ? { heredar: true } : { heredar: false, activa: activa.checked };
+    });
+    if (valido) reglasPorContrato[tipo] = perfil;
+    return valido;
 }
 
 function guardarConfiguracionReglas() {
@@ -883,30 +964,8 @@ function guardarConfiguracionReglas() {
     });
 
     const selector = document.getElementById("tipoContratoReglas");
-    const tipo = selector?.value;
     const panel = document.getElementById("reglasContratoPanel");
-    if (tipo && panel) {
-        const perfil = reglasPorContrato[tipo] || clonarReglasGenerales();
-        CAMPOS_REGLA_CONTRATO.forEach(([clave, , , minimo]) => {
-            const campo = panel.querySelector(`#contrato-${clave}`);
-            const activa = panel.querySelector(`[data-contrato-activa="${clave}"]`);
-            const numero = Number(campo?.value);
-            if (!campo || !activa || !Number.isFinite(numero) || numero < minimo) {
-                valido = false;
-                return;
-            }
-            perfil[clave] = { valor: numero, activa: activa.checked };
-        });
-        ["vacacionesImpidenTurno", "respetarPuesto"].forEach((clave) => {
-            const campo = panel.querySelector(`[data-contrato-activa="${clave}"]`);
-            if (!campo) {
-                valido = false;
-                return;
-            }
-            perfil[clave] = { ...(perfil[clave] || {}), activa: campo.checked };
-        });
-        if (valido) reglasPorContrato[tipo] = perfil;
-    }
+    if (selector && panel && !capturarPerfilContratoDesdePanel(selector.value, panel)) valido = false;
 
     if (!valido) {
         const estado = document.getElementById("estadoGuardadoReglas");
@@ -918,9 +977,9 @@ function guardarConfiguracionReglas() {
     guardarReglasPorContrato();
     const estado = document.getElementById("estadoGuardadoReglas");
     if (estado) {
-        estado.textContent = "Cambios guardados correctamente.";
+        estado.textContent = "Reglas guardadas.";
         window.setTimeout(() => {
-            if (estado.textContent === "Cambios guardados correctamente.") estado.textContent = "";
+            if (estado.textContent === "Reglas guardadas.") estado.textContent = "";
         }, 3000);
     }
 }
@@ -1909,6 +1968,7 @@ function cargarUsuariosPorUnidad() {
 }
 
 let usuariosPorUnidad = cargarUsuariosPorUnidad();
+let usuarioEnEdicion = null;
 
 function guardarUsuariosPorUnidad() {
     localStorage.setItem(STORAGE_USUARIOS_UNIDADES_KEY, JSON.stringify(usuariosPorUnidad));
@@ -1987,37 +2047,40 @@ function renderizarUsuariosUnidad() {
         }
         usuarios.forEach(({ usuario, indice }) => {
             const item = document.createElement("div");
-            item.className = "fila-usuario";
-            const texto = document.createElement("span");
-            const enlaceNombre = document.createElement("button");
-            enlaceNombre.type = "button";
-            enlaceNombre.className = "nombre-usuario-enlace";
-            enlaceNombre.textContent = usuario.nombre;
-            enlaceNombre.title = "Abrir la ficha del usuario";
-            enlaceNombre.addEventListener("click", () => abrirFichaUsuario(unidad, usuario));
-            texto.append(`Hab. ${usuario.habitacion} · `, enlaceNombre, ` · ${usuario.sexo}`);
+            item.className = "fila-usuario tarjeta-usuario";
+            const abrirFicha = document.createElement("button");
+            abrirFicha.type = "button";
+            abrirFicha.className = "boton-usuario";
+            abrirFicha.setAttribute("aria-label", `Abrir ficha de ${usuario.nombre}, habitación ${usuario.habitacion}`);
+            const habitacion = document.createElement("span");
+            habitacion.className = "usuario-habitacion";
+            habitacion.textContent = `Hab. ${usuario.habitacion}`;
+            const nombre = document.createElement("strong");
+            nombre.className = "usuario-nombre";
+            nombre.textContent = usuario.nombre;
+            const metadatos = document.createElement("span");
+            metadatos.className = "usuario-metadatos";
+            const sexo = document.createElement("span");
+            sexo.className = "usuario-etiqueta";
+            sexo.textContent = usuario.sexo || "Sexo sin indicar";
+            const unidadEtiqueta = document.createElement("span");
+            unidadEtiqueta.className = "usuario-etiqueta usuario-etiqueta-unidad";
+            unidadEtiqueta.textContent = unidad;
+            metadatos.append(sexo, unidadEtiqueta);
             const rolesUsuario = obtenerRolesUsuario(usuario);
-            const rolesAtiende = document.createElement("div");
-            rolesAtiende.className = "roles-atiende-usuario";
-            FRANJAS_USUARIO.forEach((franja) => {
-                const etiqueta = document.createElement("label");
-                etiqueta.textContent = franja.titulo;
-                const rolAtiende = document.createElement("select");
-                rolAtiende.title = `Rol de ${franja.titulo.toLowerCase()} que atiende a este usuario`;
-                llenarSelectorRolesUnidad(rolAtiende, unidad, franja, rolesUsuario[franja.clave] || "");
-                rolAtiende.addEventListener("change", () => {
-                    const guardado = usuariosPorUnidad[unidad][indice];
-                    guardado.roles = { ...obtenerRolesUsuario(guardado), [franja.clave]: rolAtiende.value };
-                    delete guardado.rol;
-                    guardarUsuariosPorUnidad();
-                });
-                etiqueta.appendChild(rolAtiende);
-                rolesAtiende.appendChild(etiqueta);
-            });
+            const rolesResumen = document.createElement("span");
+            rolesResumen.className = "usuario-roles-resumen";
+            rolesResumen.textContent = FRANJAS_USUARIO
+                .map((franja) => `${franja.titulo}: ${rolesUsuario[franja.clave] || "Sin asignar"}`)
+                .join(" · ");
+            abrirFicha.append(habitacion, nombre, metadatos, rolesResumen);
+            abrirFicha.addEventListener("click", () => abrirFichaUsuario(unidad, usuario));
             const quitar = document.createElement("button");
             quitar.type = "button";
-            quitar.className = "boton boton-peligro";
-            quitar.textContent = "Quitar";
+            quitar.className = "boton-eliminar-empleado";
+            quitar.textContent = "×";
+            quitar.title = `Quitar a ${usuario.nombre} de ${unidad}`;
+            quitar.setAttribute("aria-label", `Quitar a ${usuario.nombre} de ${unidad}`);
             quitar.addEventListener("click", () => {
                 if (!window.confirm(`¿Quitar a ${usuario.nombre} de ${unidad}?`)) return;
                 usuariosPorUnidad[unidad].splice(indice, 1);
@@ -2026,10 +2089,14 @@ function renderizarUsuariosUnidad() {
             });
             const cambiar = document.createElement("button");
             cambiar.type = "button";
-            cambiar.className = "boton boton-secundario";
+            cambiar.className = "boton-unidad-activa";
             cambiar.textContent = "Cambiar unidad";
+            cambiar.setAttribute("aria-label", `Cambiar de unidad a ${usuario.nombre}`);
             cambiar.addEventListener("click", () => mostrarCambioUnidadUsuario(item, cambiar, unidad, indice));
-            item.append(texto, cambiar, quitar, rolesAtiende);
+            const acciones = document.createElement("div");
+            acciones.className = "acciones-usuario";
+            acciones.append(cambiar);
+            item.append(abrirFicha, acciones, quitar);
             lista.appendChild(item);
         });
     });
@@ -2043,40 +2110,72 @@ function renderizarUsuariosUnidad() {
 
 function abrirFichaUsuario(unidad, usuario) {
     const ventana = document.getElementById("fichaUsuarioUnidad");
-    const datos = document.getElementById("fichaUsuarioDatos");
-    if (!ventana || !datos) return;
-    document.getElementById("fichaUsuarioTitulo").textContent = usuario.nombre;
+    if (!ventana) return;
+    usuarioEnEdicion = { unidadOrigen: unidad, usuario };
+    document.getElementById("fichaUsuarioTitulo").textContent = `Editar usuario · ${usuario.nombre}`;
+    document.getElementById("usuarioUnidad").value = unidad;
+    document.getElementById("usuarioHabitacion").value = usuario.habitacion || "";
+    document.getElementById("usuarioNombre").value = usuario.nombre || "";
+    document.getElementById("usuarioSexo").value = usuario.sexo || "";
+    document.getElementById("usuarioCuidados").value = usuario.cuidados || "";
     const roles = obtenerRolesUsuario(usuario);
-    const filas = [
-        ["Nombre completo", usuario.nombre],
-        ["Unidad", unidad],
-        ["Habitación", usuario.habitacion],
-        ["Sexo", usuario.sexo],
-        ...FRANJAS_USUARIO.map((franja) => [`Rol de ${franja.titulo.toLowerCase()}`, roles[franja.clave] || "Sin asignar"])
-    ];
-    datos.innerHTML = "";
-    filas.forEach(([etiqueta, valor]) => {
-        const dt = document.createElement("dt");
-        dt.textContent = etiqueta;
-        const dd = document.createElement("dd");
-        dd.textContent = valor;
-        datos.append(dt, dd);
+    FRANJAS_USUARIO.forEach((franja) => {
+        const selector = document.querySelector(`#formUsuarioUnidad [data-turno-usuario='${franja.clave}']`);
+        if (selector) llenarSelectorRolesUnidad(selector, unidad, franja, roles[franja.clave] || "");
     });
-    const cuidados = document.getElementById("fichaUsuarioCuidados");
-    cuidados.value = usuario.cuidados || "";
-    const borrador = (usuario.responsabilidades || []).map((item) => ({ ...item }));
-    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesFicha"), borrador);
-    document.getElementById("guardarCuidadosUsuario").onclick = () => {
-        usuario.cuidados = cuidados.value.trim();
-        usuario.responsabilidades = borrador;
-        guardarUsuariosPorUnidad();
-        renderizarUsuariosUnidad();
-        ventana.close();
-    };
+    responsabilidadesNuevoUsuario.length = 0;
+    responsabilidadesNuevoUsuario.push(...(usuario.responsabilidades || []).map((item) => ({ ...item })));
+    const contadorResponsabilidades = document.getElementById("fichaUsuarioResponsabilidadesConteo");
+    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesUsuario"), responsabilidadesNuevoUsuario, (cantidad) => {
+        if (contadorResponsabilidades) {
+            contadorResponsabilidades.textContent = `(${cantidad} ${cantidad === 1 ? "responsabilidad" : "responsabilidades"})`;
+        }
+    });
+    document.getElementById("quitarUsuarioFicha").hidden = false;
     ventana.showModal();
 }
 
+function abrirNuevoUsuario() {
+    const ventana = document.getElementById("fichaUsuarioUnidad");
+    if (!ventana) return;
+    usuarioEnEdicion = null;
+    document.getElementById("fichaUsuarioTitulo").textContent = "Añadir usuario";
+    ["usuarioHabitacion", "usuarioNombre", "usuarioCuidados"].forEach((id) => {
+        document.getElementById(id).value = "";
+    });
+    document.getElementById("usuarioSexo").value = "";
+    const unidad = document.getElementById("usuarioUnidad").value;
+    FRANJAS_USUARIO.forEach((franja) => {
+        const selector = document.querySelector(`#formUsuarioUnidad [data-turno-usuario='${franja.clave}']`);
+        if (selector) llenarSelectorRolesUnidad(selector, unidad, franja);
+    });
+    responsabilidadesNuevoUsuario.length = 0;
+    document.getElementById("fichaUsuarioResponsabilidadesConteo").textContent = "(0 responsabilidades)";
+    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesUsuario"), responsabilidadesNuevoUsuario);
+    document.getElementById("quitarUsuarioFicha").hidden = true;
+    ventana.showModal();
+    document.getElementById("usuarioHabitacion").focus();
+}
+
+function quitarUsuarioEditado() {
+    if (!usuarioEnEdicion) return;
+    const { unidadOrigen, usuario } = usuarioEnEdicion;
+    if (!window.confirm(`¿Quitar a ${usuario.nombre} de ${unidadOrigen}?`)) return;
+    const lista = usuariosPorUnidad[unidadOrigen] || [];
+    const indice = lista.indexOf(usuario);
+    if (indice < 0) return;
+    lista.splice(indice, 1);
+    guardarUsuariosPorUnidad();
+    usuarioEnEdicion = null;
+    document.getElementById("fichaUsuarioUnidad").close();
+    renderizarUsuariosUnidad();
+}
+
 document.getElementById("cerrarFichaUsuario")?.addEventListener("click", () => document.getElementById("fichaUsuarioUnidad")?.close());
+document.getElementById("quitarUsuarioFicha")?.addEventListener("click", quitarUsuarioEditado);
+document.getElementById("fichaUsuarioUnidad")?.addEventListener("close", () => {
+    usuarioEnEdicion = null;
+});
 document.getElementById("fichaUsuarioUnidad")?.addEventListener("click", (evento) => {
     if (evento.target === evento.currentTarget) evento.currentTarget.close();
 });
@@ -2148,7 +2247,7 @@ function crearUnidadDesdeUsuarios() {
     renderizarUsuariosUnidad();
 }
 
-function crearEditorResponsabilidades(contenedor, lista) {
+function crearEditorResponsabilidades(contenedor, lista, alCambiarCantidad = null) {
     if (!contenedor) return;
     const dibujar = () => {
         contenedor.innerHTML = "";
@@ -2220,6 +2319,7 @@ function crearEditorResponsabilidades(contenedor, lista) {
             ul.appendChild(item);
         });
         contenedor.append(fila, ul);
+        alCambiarCantidad?.(lista.length);
     };
     dibujar();
 }
@@ -2240,8 +2340,10 @@ function guardarUsuarioEnUnidad() {
         alert("Completa el número de habitación, el nombre completo y el sexo");
         return;
     }
-    const usuarios = usuariosPorUnidad[unidad] || (usuariosPorUnidad[unidad] = []);
-    if (usuarios.some((usuario) => usuario.habitacion.toLowerCase() === habitacion.toLowerCase())) {
+    const usuarioOriginal = usuarioEnEdicion?.usuario || null;
+    const usuariosDestino = usuariosPorUnidad[unidad] || (usuariosPorUnidad[unidad] = []);
+    if (usuariosDestino.some((usuario) => usuario !== usuarioOriginal &&
+        String(usuario.habitacion).toLowerCase() === habitacion.toLowerCase())) {
         alert(`La habitación ${habitacion} ya está ocupada en ${unidad}`);
         return;
     }
@@ -2250,30 +2352,59 @@ function guardarUsuarioEnUnidad() {
         roles[franja.clave] = document.querySelector(`#formUsuarioUnidad [data-turno-usuario='${franja.clave}']`)?.value || "";
     });
     const cuidados = document.getElementById("usuarioCuidados")?.value.trim() || "";
-    usuarios.push({ habitacion, nombre, sexo, roles, cuidados, responsabilidades: responsabilidadesNuevoUsuario.map((item) => ({ ...item })) });
+    if (usuarioEnEdicion && unidad !== usuarioEnEdicion.unidadOrigen &&
+        !window.confirm(`¿Mover a ${usuarioOriginal.nombre} de ${usuarioEnEdicion.unidadOrigen} a ${unidad}? Los roles que no existan en ${unidad} se quitarán.`)) return;
+    const turnosDestino = configuracionUnidades[unidad]?.turnos || [];
+    if (usuarioEnEdicion && unidad !== usuarioEnEdicion.unidadOrigen) {
+        FRANJAS_USUARIO.forEach((franja) => {
+            if (roles[franja.clave] && !turnosDestino.includes(roles[franja.clave])) roles[franja.clave] = "";
+        });
+    }
+    const usuarioActualizado = {
+        ...(usuarioOriginal || {}),
+        habitacion,
+        nombre,
+        sexo,
+        roles,
+        cuidados,
+        responsabilidades: responsabilidadesNuevoUsuario.map((item) => ({ ...item }))
+    };
+    if (usuarioEnEdicion) {
+        const usuariosOrigen = usuariosPorUnidad[usuarioEnEdicion.unidadOrigen] || [];
+        const indiceOrigen = usuariosOrigen.indexOf(usuarioOriginal);
+        if (indiceOrigen < 0) {
+            alert("Este usuario ya no está en la lista. Cierra la ficha y vuelve a abrirla.");
+            return;
+        }
+        if (unidad === usuarioEnEdicion.unidadOrigen) {
+            usuariosOrigen[indiceOrigen] = usuarioActualizado;
+        } else {
+            usuariosOrigen.splice(indiceOrigen, 1);
+            usuariosDestino.push(usuarioActualizado);
+        }
+    } else {
+        usuariosDestino.push(usuarioActualizado);
+    }
     responsabilidadesNuevoUsuario.length = 0;
-    crearEditorResponsabilidades(document.getElementById("editorResponsabilidadesUsuario"), responsabilidadesNuevoUsuario);
     guardarUsuariosPorUnidad();
-    ["usuarioHabitacion", "usuarioNombre", "usuarioSexo", "usuarioRolManana", "usuarioRolTarde", "usuarioRolNoche", "usuarioCuidados"].forEach((id) => {
-        const campo = document.getElementById(id);
-        if (campo) campo.value = "";
-    });
+    usuarioEnEdicion = null;
+    document.getElementById("fichaUsuarioUnidad").close();
     renderizarUsuariosUnidad();
 }
 
 document.getElementById("usuarioUnidad")?.addEventListener("change", () => {
-    document.querySelectorAll("#formUsuarioUnidad [data-turno-usuario]").forEach((campo) => {
-        campo.value = "";
+    const unidad = document.getElementById("usuarioUnidad").value;
+    FRANJAS_USUARIO.forEach((franja) => {
+        const campo = document.querySelector(`#formUsuarioUnidad [data-turno-usuario='${franja.clave}']`);
+        if (!campo) return;
+        const rolActual = (configuracionUnidades[unidad]?.turnos || []).includes(campo.value) ? campo.value : "";
+        llenarSelectorRolesUnidad(campo, unidad, franja, rolActual);
     });
     renderizarUsuariosUnidad();
 });
 document.getElementById("buscarUsuarios")?.addEventListener("input", renderizarUsuariosUnidad);
 document.getElementById("usuarioGuardar")?.addEventListener("click", guardarUsuarioEnUnidad);
-document.getElementById("usuarioIngresar")?.addEventListener("click", (event) => {
-    const formulario = document.getElementById("formUsuarioUnidad");
-    formulario.hidden = !formulario.hidden;
-    event.currentTarget.setAttribute("aria-expanded", String(!formulario.hidden));
-});
+document.getElementById("usuarioIngresar")?.addEventListener("click", abrirNuevoUsuario);
 
 function actualizarSelectorUnidades() {
     llenarSelectorUnidadGenerar();
@@ -2481,6 +2612,10 @@ function establecerResponsabilidadDeshabilitada(cargo, rol, texto, valor) {
     if (valor) todas[clave] = true;
     else delete todas[clave];
     localStorage.setItem(STORAGE_RESPONSABILIDADES_OFF_KEY, JSON.stringify(todas));
+}
+
+function alternarEstadoResponsabilidad(cargo, rol, texto) {
+    establecerResponsabilidadDeshabilitada(cargo, rol, texto, !responsabilidadDeshabilitada(cargo, rol, texto));
 }
 
 function obtenerResponsabilidadesActivas(cargo, rol) {
@@ -2759,7 +2894,18 @@ function renderizarResponsabilidadesEditables() {
         });
         const acciones = document.createElement("div");
         acciones.className = "acciones-responsabilidad";
+        const alternar = document.createElement("button");
+        alternar.type = "button";
+        alternar.className = "boton boton-secundario";
+        alternar.textContent = apagada ? "Habilitar" : "Deshabilitar";
+        alternar.setAttribute("aria-label", `${apagada ? "Habilitar" : "Deshabilitar"} función: ${texto}`);
+        alternar.addEventListener("click", () => {
+            alternarEstadoResponsabilidad(cargo, rol, texto);
+            refrescarResponsabilidades();
+            mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+        });
         acciones.append(corregir, eliminar);
+        acciones.prepend(alternar);
         item.append(span, horas, acciones);
         contenedor.appendChild(item);
     });
@@ -4300,6 +4446,13 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
                 }
             });
 
+            const ajustesPorRol = aplicarRestriccionesConsecutividadPorRol(turnosPorFecha);
+            ajustesPorRol.forEach(({ indice, rol }) => {
+                turnosOriginalesPorFecha[indice] = "Descanso";
+                delete unidadesPorDia[indice];
+                const aviso = `Regla por rol aplicada: ${empleado} (${rol})`;
+                avisosCobertura.set(aviso, (avisosCobertura.get(aviso) || 0) + 1);
+            });
             const turnosAntesDeLimites = [...turnosPorFecha];
             aplicarReglasDescanso(turnosPorFecha, regla, limiteHoras, fechasPeriodo, porcentaje, indiceEmpleado, reglasAplicadas);
             const diasAjustadosPorContrato = turnosPorFecha.reduce((total, turno, indiceDia) => {
@@ -4334,7 +4487,7 @@ function construirAsignaciones(empleadosActivos, fechasPeriodo) {
 function auditarAsignacionesFinales(asignaciones, fechasPeriodo) {
     const avisosReglas = Array.from(avisosCobertura.entries()).filter(([clave]) =>
         clave.includes("pareja ") || clave.includes("por regla de días") || clave.startsWith("Horas ajustadas al contrato:") ||
-        clave.startsWith("Cambio manual incompatible con profesión:")
+        clave.startsWith("Cambio manual incompatible con profesión:") || clave.startsWith("Regla por rol aplicada:")
     );
     avisosCobertura = new Map(avisosReglas);
     const registrarAviso = (clave) => avisosCobertura.set(clave, (avisosCobertura.get(clave) || 0) + 1);
@@ -6465,6 +6618,18 @@ function guardarCambioTurnoIndividual() {
         alert(`La profesión de ${empleado} no está permitida en ${unidadFinal}.`);
         return;
     }
+    if (asignacion && !["Descanso", "Libre", "Vacaciones"].includes(nuevoTurnoIndividual.value)) {
+        const turnosPropuestos = [...asignacion.turnos];
+        turnosPropuestos[indiceFecha] = nuevoTurnoIndividual.value;
+        const incumplimientosActuales = new Set(obtenerIncumplimientosReglasRol(asignacion.turnos)
+            .map(({ indice, rol }) => `${indice}:${rol}`));
+        const nuevoIncumplimiento = obtenerIncumplimientosReglasRol(turnosPropuestos)
+            .find(({ indice, rol }) => !incumplimientosActuales.has(`${indice}:${rol}`));
+        if (nuevoIncumplimiento) {
+            alert(`La regla del rol ${nuevoIncumplimiento.rol} permite un máximo de ${nuevoIncumplimiento.limite} días consecutivos.`);
+            return;
+        }
+    }
     const ocupante = obtenerOcupanteRolUnidad(unidadFinal, nuevoTurnoIndividual.value, indiceFecha, [empleado]);
     if (ocupante && !confirm(`${ocupante} ya tiene ${nuevoTurnoIndividual.value} en ${unidadFinal} ese día. ¿Asignarlo igualmente a ${empleado}?`)) return;
 
@@ -7033,13 +7198,76 @@ function franjaDeRol(rol) {
     const tipo = clasificarTurno(rol);
     if (tipo === "mañanas") return "Mañana";
     if (tipo === "tardes") return "Tarde";
+    if (tipo === "noches") return "Noche";
     return "";
 }
+
+function limiteConsecutivosParaRol(rol) {
+    const franja = franjaDeRol(rol);
+    return reglasPorRol
+        .filter((regla) => regla.tipo === "max-consecutivos" && regla.rol === rol &&
+            (regla.franja === "Mañana y tarde" || regla.franja === franja))
+        .reduce((limite, regla) => Math.min(limite, Number(regla.maxConsecutivos)), Infinity);
+}
+
+function obtenerIncumplimientosReglasRol(turnos) {
+    const incumplimientos = [];
+    let rolPrevio = "";
+    let consecutivos = 0;
+    turnos.forEach((rol, indice) => {
+        if (["Descanso", "Vacaciones", "Libre", ""].includes(rol)) {
+            rolPrevio = "";
+            consecutivos = 0;
+            return;
+        }
+        consecutivos = rol === rolPrevio ? consecutivos + 1 : 1;
+        rolPrevio = rol;
+        const limite = limiteConsecutivosParaRol(rol);
+        if (consecutivos > limite) incumplimientos.push({ indice, rol, limite });
+    });
+    return incumplimientos;
+}
+
+function aplicarRestriccionesConsecutividadPorRol(turnos) {
+    const ajustes = [];
+    let rolPrevio = "";
+    let consecutivos = 0;
+    turnos.forEach((rol, indice) => {
+        if (["Descanso", "Vacaciones", "Libre", ""].includes(rol)) {
+            rolPrevio = "";
+            consecutivos = 0;
+            return;
+        }
+        consecutivos = rol === rolPrevio ? consecutivos + 1 : 1;
+        rolPrevio = rol;
+        const limite = limiteConsecutivosParaRol(rol);
+        if (consecutivos > limite) {
+            ajustes.push({ indice, rol, limite });
+            turnos[indice] = "Descanso";
+            rolPrevio = "";
+            consecutivos = 0;
+        }
+    });
+    return ajustes;
+}
+
+function actualizarCamposTipoReglaRol() {
+    const tipo = document.getElementById("reglaRolTipo")?.value;
+    const limite = document.getElementById("limiteConsecutivosRegla");
+    if (limite) limite.hidden = tipo !== "max-consecutivos";
+}
+
+document.getElementById("reglaRolTipo")?.addEventListener("change", actualizarCamposTipoReglaRol);
+actualizarCamposTipoReglaRol();
+
 let indiceEdicionReglaRol = null;
 
 function terminarEdicionReglaRol() {
     indiceEdicionReglaRol = null;
     ["reglaRolTexto", "reglaRolInicio", "reglaRolFin"].forEach((id) => { document.getElementById(id).value = ""; });
+    document.getElementById("reglaRolTipo").value = "nota";
+    document.getElementById("reglaRolMaxConsecutivos").value = "3";
+    actualizarCamposTipoReglaRol();
     document.getElementById("guardarReglaRol").textContent = "Añadir regla";
     document.getElementById("cancelarEdicionReglaRol").hidden = true;
 }
@@ -7057,6 +7285,9 @@ function iniciarEdicionReglaRol(indice) {
     }
     selector.value = regla.rol;
     document.getElementById("reglaRolFranja").value = regla.franja;
+    document.getElementById("reglaRolTipo").value = regla.tipo || "nota";
+    document.getElementById("reglaRolMaxConsecutivos").value = regla.maxConsecutivos || 3;
+    actualizarCamposTipoReglaRol();
     document.getElementById("reglaRolTexto").value = regla.texto;
     document.getElementById("reglaRolInicio").value = regla.inicio || "";
     document.getElementById("reglaRolFin").value = regla.fin || "";
@@ -7114,6 +7345,11 @@ function renderizarReglasPorRol() {
         const item = document.createElement("li");
         const etiqueta = document.createElement("strong");
         etiqueta.textContent = `${regla.rol} · ${regla.franja}${regla.inicio || regla.fin ? ` · ${regla.inicio || "--:--"} - ${regla.fin || "--:--"}` : ""}`;
+        const aplicacion = document.createElement("small");
+        aplicacion.className = "regla-rol-aplicacion";
+        aplicacion.textContent = regla.tipo === "max-consecutivos"
+            ? `Restricción activa: máximo ${regla.maxConsecutivos} días consecutivos`
+            : "Nota informativa; no modifica la generación";
         const texto = document.createElement("span");
         texto.textContent = regla.texto;
         const eliminar = document.createElement("button");
@@ -7135,7 +7371,7 @@ function renderizarReglasPorRol() {
             renderizarReglasPorRol();
         });
         item.classList.toggle("regla-en-edicion", indiceEdicionReglaRol === indice);
-        item.append(etiqueta, texto, editar, eliminar);
+        item.append(etiqueta, aplicacion, texto, editar, eliminar);
         lista.appendChild(item);
     });
 }
@@ -7145,13 +7381,32 @@ document.getElementById("formReglaRol")?.addEventListener("submit", (evento) => 
     const rol = document.getElementById("reglaRolCodigo").value;
     const franja = document.getElementById("reglaRolFranja").value;
     const entrada = document.getElementById("reglaRolTexto");
-    const texto = entrada.value.trim();
+    const tipo = document.getElementById("reglaRolTipo").value;
+    let texto = entrada.value.trim();
+    const maxConsecutivos = Number(document.getElementById("reglaRolMaxConsecutivos").value);
     const inicio = document.getElementById("reglaRolInicio");
     const fin = document.getElementById("reglaRolFin");
-    if (!rol || !texto) return;
+    if (tipo === "max-consecutivos" && (!Number.isInteger(maxConsecutivos) || maxConsecutivos < 1)) {
+        document.getElementById("reglaRolMaxConsecutivos").focus();
+        return;
+    }
+    const franjaRol = franjaDeRol(rol);
+    if (tipo === "max-consecutivos" && franja !== "Mañana y tarde" && franja !== franjaRol) {
+        alert("La franja debe coincidir con el horario del rol, o usar «Mañana y tarde».");
+        return;
+    }
+    if (tipo === "max-consecutivos" && !texto) texto = `Máximo ${maxConsecutivos} días consecutivos`;
+    if (!rol || (tipo === "nota" && !texto)) return;
     if (inicio.value && fin.value && fin.value <= inicio.value && !confirm("La hora de fin es anterior o igual al inicio. ¿Registrar de todos modos?")) return;
+    const reglaDuplicada = reglasPorRol.some((regla, indice) => indice !== indiceEdicionReglaRol &&
+        tipo === "max-consecutivos" && regla.tipo === tipo && regla.rol === rol && regla.franja === franja);
+    if (reglaDuplicada) {
+        alert("Ya existe una restricción de días consecutivos para este rol y franja.");
+        return;
+    }
+    const datosRegla = { rol, franja, tipo, maxConsecutivos: tipo === "max-consecutivos" ? maxConsecutivos : null, texto, inicio: inicio.value, fin: fin.value };
     if (indiceEdicionReglaRol !== null) {
-        reglasPorRol[indiceEdicionReglaRol] = { rol, franja, texto, inicio: inicio.value, fin: fin.value };
+        reglasPorRol[indiceEdicionReglaRol] = datosRegla;
         localStorage.setItem(STORAGE_REGLAS_ROL_KEY, JSON.stringify(reglasPorRol));
         terminarEdicionReglaRol();
         renderizarReglasPorRol();
@@ -7161,7 +7416,7 @@ document.getElementById("formReglaRol")?.addEventListener("submit", (evento) => 
         entrada.value = "";
         return;
     }
-    reglasPorRol.push({ rol, franja, texto, inicio: inicio.value, fin: fin.value });
+    reglasPorRol.push(datosRegla);
     inicio.value = "";
     fin.value = "";
     localStorage.setItem(STORAGE_REGLAS_ROL_KEY, JSON.stringify(reglasPorRol));
@@ -7282,7 +7537,7 @@ function renderizarFuncionesRolEnReglas() {
     contenedor.appendChild(encabezado);
     const lista = document.createElement("ul");
     const franjaActiva = FRANJAS_ACTIVIDAD.find((item) => item.titulo === franja);
-    const funciones = obtenerResponsabilidadesActivas(cargo, rol)
+    const funciones = obtenerResponsabilidadesCargo(cargo, rol)
         .map((texto) => ({ texto, horario: obtenerHorarioResponsabilidad(cargo, rol, texto) }))
         .filter(({ horario }) => !franjaActiva || !horario.inicio || (horario.inicio >= franjaActiva.desde && horario.inicio < franjaActiva.hasta));
     if (!funciones.length) {
@@ -7293,10 +7548,22 @@ function renderizarFuncionesRolEnReglas() {
     }
     funciones.forEach(({ texto, horario }) => {
         const item = document.createElement("li");
+        const deshabilitada = responsabilidadDeshabilitada(cargo, rol, texto);
         const contenido = document.createElement("span");
-        contenido.textContent = `${horario.inicio || horario.fin ? `${horario.inicio || "--:--"} - ${horario.fin || "--:--"} · ` : ""}${texto}`;
+        contenido.textContent = `${horario.inicio || horario.fin ? `${horario.inicio || "--:--"} - ${horario.fin || "--:--"} · ` : ""}${texto}${deshabilitada ? " (deshabilitada)" : ""}`;
+        item.classList.toggle("responsabilidad-deshabilitada", deshabilitada);
         const acciones = document.createElement("div");
         acciones.className = "acciones-responsabilidad";
+        const alternar = document.createElement("button");
+        alternar.type = "button";
+        alternar.className = "boton boton-secundario boton-actividad";
+        alternar.textContent = deshabilitada ? "Habilitar" : "Deshabilitar";
+        alternar.setAttribute("aria-label", `${deshabilitada ? "Habilitar" : "Deshabilitar"} función ${texto} de ${cargo} en ${rol}`);
+        alternar.addEventListener("click", () => {
+            alternarEstadoResponsabilidad(cargo, rol, texto);
+            renderizarFuncionesRolEnReglas();
+            mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
+        });
         const corregir = document.createElement("button");
         corregir.type = "button";
         corregir.className = "boton boton-secundario boton-actividad";
@@ -7328,7 +7595,7 @@ function renderizarFuncionesRolEnReglas() {
             renderizarFuncionesRolEnReglas();
             mostrarResponsabilidadesCargo(cargoEmpleadoModal?.value || cargo);
         });
-        acciones.append(corregir, eliminar);
+        acciones.append(alternar, corregir, eliminar);
         item.append(contenido, acciones);
         lista.appendChild(item);
     });
@@ -7547,49 +7814,64 @@ document.getElementById("eliminarDlgSeleccionadas")?.addEventListener("click", (
 });
 
 
-const STORAGE_APARTADOS_OCULTOS_KEY = "apartadosReglasOcultos";
+const STORAGE_APARTADO_REGLAS_ACTIVO_KEY = "apartadoReglasActivo";
 const APARTADOS_REGLAS = [
-    { id: "excepciones", titulo: "Excepciones por contrato", selectores: [".selector-contrato-reglas"] },
-    { id: "base", titulo: "Reglas base", selectores: ["#introReglasBase", "#tablaReglasBase"] },
-    { id: "rol", titulo: "Reglas por rol y franja", selectores: ["#bloqueReglasPorRol"] },
-    { id: "puestos", titulo: "Puestos requeridos", selectores: ["#bloquePuestosRequeridos"] },
-    { id: "parejas", titulo: "Parejas de turno", selectores: ["#bloqueParejas"] },
-    { id: "dias", titulo: "Días por rol", selectores: ["#bloqueDiasRol"] },
-    { id: "unidades", titulo: "Unidades y roles", selectores: [".configuracion-unidades"] },
-    { id: "usuarios", titulo: "Ingresar usuarios", selectores: ["#bloqueIngresoUsuarios"] }
+    { id: "base", titulo: "Reglas base", selectores: ["#introReglasBase", "#tablaReglasBase"], operativa: false },
+    { id: "contratos", titulo: "Contratos", selectores: [".selector-contrato-reglas"], operativa: false },
+    { id: "rol", titulo: "Roles", selectores: ["#bloqueReglasPorRol"], operativa: false },
+    { id: "cobertura", titulo: "Cobertura", selectores: ["#bloquePuestosRequeridos"], operativa: true, panel: "puestos" },
+    { id: "planificacion", titulo: "Planificación", selectores: ["#bloqueParejas", "#bloqueDiasRol"], operativa: true, panel: "puestos" },
+    { id: "unidades", titulo: "Unidades y turnos", selectores: [".configuracion-unidades"], operativa: true, panel: "turnos" },
+    { id: "usuarios", titulo: "Usuarios", selectores: ["#bloqueIngresoUsuarios"], operativa: true, panel: "turnos" }
 ];
 
 function iniciarApartadosReglas() {
     const barra = document.getElementById("barraApartadosReglas");
     if (!barra) return;
-    let ocultos;
+    let activo;
     try {
-        ocultos = new Set(JSON.parse(localStorage.getItem(STORAGE_APARTADOS_OCULTOS_KEY) || "[]"));
+        activo = localStorage.getItem(STORAGE_APARTADO_REGLAS_ACTIVO_KEY) || "base";
     } catch (error) {
-        ocultos = new Set();
+        activo = "base";
     }
+    if (!APARTADOS_REGLAS.some((apartado) => apartado.id === activo)) activo = "base";
+
+    const seleccionar = (id) => {
+        const apartadoActivo = APARTADOS_REGLAS.find((apartado) => apartado.id === id);
+        if (!apartadoActivo) return;
+        activo = id;
+        document.getElementById("panelReglasGenerales").hidden = apartadoActivo.operativa;
+        document.getElementById("panelConfiguracionOperativa").hidden = !apartadoActivo.operativa;
+        if (apartadoActivo.operativa) cambiarPestanaReglas(apartadoActivo.panel);
+        APARTADOS_REGLAS.forEach((apartado) => {
+            const visible = apartado.id === activo;
+            apartado.selectores.forEach((selector) => {
+                document.querySelectorAll(`#principal-reglas ${selector}`).forEach((el) => el.classList.toggle("apartado-oculto", !visible));
+            });
+        });
+        barra.querySelectorAll("button[data-apartado-reglas]").forEach((boton) => {
+            const seleccionado = boton.dataset.apartadoReglas === activo;
+            boton.classList.toggle("active", seleccionado);
+            boton.setAttribute("aria-pressed", String(seleccionado));
+        });
+        try {
+            localStorage.setItem(STORAGE_APARTADO_REGLAS_ACTIVO_KEY, activo);
+        } catch (error) {
+            console.error("No se pudo guardar la sección de reglas", error);
+        }
+    };
+
     APARTADOS_REGLAS.forEach((apartado) => {
         const boton = document.createElement("button");
         boton.type = "button";
         boton.className = "pestana-reglas";
         boton.textContent = apartado.titulo;
-        const aplicar = () => {
-            const visible = !ocultos.has(apartado.id);
-            boton.classList.toggle("active", visible);
-            boton.setAttribute("aria-pressed", String(visible));
-            boton.title = visible ? "Clic para ocultar" : "Clic para mostrar";
-            apartado.selectores.forEach((selector) => {
-                document.querySelectorAll(`#principal-reglas ${selector}`).forEach((el) => el.classList.toggle("apartado-oculto", !visible));
-            });
-        };
+        boton.dataset.apartadoReglas = apartado.id;
         boton.addEventListener("click", () => {
-            if (ocultos.has(apartado.id)) ocultos.delete(apartado.id);
-            else ocultos.add(apartado.id);
-            localStorage.setItem(STORAGE_APARTADOS_OCULTOS_KEY, JSON.stringify([...ocultos]));
-            aplicar();
+            seleccionar(apartado.id);
         });
-        aplicar();
         barra.appendChild(boton);
     });
+    seleccionar(activo);
 }
 iniciarApartadosReglas();
