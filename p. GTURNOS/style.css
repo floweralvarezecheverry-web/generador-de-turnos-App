@@ -360,6 +360,29 @@ textarea {
     margin-bottom: 14px;
 }
 
+.panel-generador .periodo-generacion {
+    max-width: 760px;
+    grid-template-columns: minmax(150px, 170px) minmax(150px, 170px) minmax(220px, 1fr);
+    gap: 10px;
+}
+
+.acciones-generador {
+    align-items: flex-end;
+    gap: 10px;
+    margin: 10px 0;
+}
+
+.acciones-generador .campo {
+    flex: 0 1 180px;
+    min-width: 140px;
+}
+
+@media (max-width: 700px) {
+    .panel-generador .periodo-generacion {
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    }
+}
+
 .configuracion-unidades {
     margin-bottom: 18px;
     padding: 14px 16px;

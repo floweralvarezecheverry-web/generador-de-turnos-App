@@ -456,22 +456,17 @@
                     <input type="date" id="fechaFinTurnos">
                 </div>
                 <div class="campo">
-                    <label for="festivosTurnos">Festivos (fechas AAAA-MM-DD separadas por coma)</label>
-                    <input type="text" id="festivosTurnos" placeholder="2026-12-25, 2027-01-01">
+                    <label for="festivosTurnos">Festivos</label>
+                    <input type="text" id="festivosTurnos" placeholder="2026-12-25, 2027-01-01" title="Fechas AAAA-MM-DD separadas por coma">
                 </div>
             </div>
             <div id="filtroProfesionesCuadro" class="botones-profesiones filtro-profesiones-cuadro" role="group" aria-label="Mostrar cuadro por profesión"></div>
-            <div class="generar-unidad">
+            <div class="acciones-generacion acciones-generador">
                 <div class="campo">
                     <label for="unidadGenerarCuadro">Unidad</label>
                     <select id="unidadGenerarCuadro"></select>
                 </div>
                 <button id="botonGenerarUnidad" class="boton boton-primario" type="button">Generar cuadro de la unidad</button>
-            </div>
-            <div class="acciones-generacion">
-                <button id="botonGenerar" class="boton boton-primario" type="button">
-                    Generar cuadrante de la profesión
-                </button>
                 <button id="botonActualizarCuadro" class="boton boton-secundario" type="button">
                     Actualizar cuadro
                 </button>
@@ -490,7 +485,7 @@
                 <p class="ayuda-regla">Modo manual: la generación automática queda oculta y el cuadro se trabaja a mano (pulsa o arrastra las celdas). Guarda versiones, imprime o descarga el cuadro (el informe de horas está en la pestaña «Informe»).</p>
                 <div class="aviso-modo-manual" role="note">
                     <strong>Funciones automáticas no aplicadas en este modo</strong>
-                    <span>No se muestran «Generar cuadrante» ni «Actualizar cuadro», y el cuadro no se recalcula automáticamente al editarlo. Las validaciones de los turnos siguen activas. Sí están disponibles cargar una base, limpiar, generar continuidad, guardar, recuperar, imprimir, descargar y consultar el informe.</span>
+                    <span>No se muestra «Actualizar cuadro», y el cuadro no se recalcula automáticamente al editarlo. Las validaciones de los turnos siguen activas. Sí están disponibles cargar una base, limpiar, generar continuidad, guardar, recuperar, imprimir, descargar y consultar el informe.</span>
                 </div>
                 <div class="barra-manual">
                     <input id="nombreCuadroGuardar" type="text" placeholder="Nombre del cuadro (opcional)" aria-label="Nombre del cuadro a guardar">
